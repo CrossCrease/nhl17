@@ -29,6 +29,13 @@ public:
 
     unsigned long long _size_limit;
 
+    /// Opens the per-game log file. Takes the sink's lock: the flush thread may be writing the
+    /// files out at the same time.
+    void OpenSession(const spdlog::filename_t& filename, bool truncate) {
+        std::lock_guard lock{this->mutex_};
+        session_file_helper_.open(filename, truncate);
+    }
+
 protected:
     void sink_it_(const spdlog::details::log_msg& msg) override {
         spdlog::memory_buf_t formatted;
