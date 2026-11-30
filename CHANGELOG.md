@@ -2,13 +2,16 @@
 
 Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](https://semver.org/); the version source of truth is `tools/release/VERSION`. See [RELEASING.md](RELEASING.md) for how releases are built.
 
-## Unreleased
+## 0.4.12 — Fix for a freeze in matches, clearer start-up errors
 
-- Fix (report #3): a possible freeze in matches with threaded command recording (new in 0.4.11).
+- Fix (reports #3 and #4): a possible freeze in matches with threaded command recording (new in 0.4.11).
   The present thread could queue a frame's present while that frame's drawing was still waiting
   in the recording thread, and then hold the graphics-queue lock that the recording thread
   needs to submit the drawing. The present thread now waits, without holding any lock, until
   the frame's drawing has been submitted.
+  Checked in a Play Now match on the NVIDIA test PC (intro, three minutes of play with a goal
+  and replay, 60 fps, no stall). The freeze itself was never reproduced here, so whether this
+  removes it will show in players' reports.
 - Diagnostics (reports #2 and #3): the log file is written to disk once a second. Before, it
   was only written in 4 KB blocks, so when the game hung or was closed from Windows'
   "not responding" prompt, the last lines (the ones that show where it stopped) were lost.
