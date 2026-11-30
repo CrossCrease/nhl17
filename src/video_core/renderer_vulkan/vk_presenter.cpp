@@ -1081,6 +1081,14 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
         });
     }
 
+    // A frame drawn on the draw scheduler is submitted by its recording thread, possibly after
+    // PrepareFrame returned. Queue the present only once that submission is in: otherwise this
+    // submission waits on the queue for work that is not there yet, and the present below holds
+    // the queue lock that the recording thread needs to submit it (a game freeze on 0.4.11).
+    if (frame->ready_semaphore == draw_scheduler.GetWorkSemaphore()->Handle()) {
+        draw_scheduler.WaitSubmitted(frame->ready_tick);
+    }
+
     SubmitInfo info{};
     info.AddWait(swapchain.GetImageAcquiredSemaphore());
     info.AddWait(frame->ready_semaphore, frame->ready_tick);
