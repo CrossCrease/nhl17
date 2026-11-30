@@ -2,6 +2,12 @@
 
 Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](https://semver.org/); the version source of truth is `tools/release/VERSION`. See [RELEASING.md](RELEASING.md) for how releases are built.
 
+## Unreleased
+
+- README: a launcher download link at the top, and the list of playable online modes. Each release now
+  also carries the current launcher (`crosscrease-launcher-windows-x64.zip`), attached by the launcher's
+  `publish_to_games.ps1`.
+
 ## 0.4.12 — Fix for a freeze in matches, clearer start-up errors
 
 - Fix (reports #3 and #4): a possible freeze in matches with threaded command recording (new in 0.4.11).

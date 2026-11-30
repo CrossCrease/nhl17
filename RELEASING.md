@@ -10,7 +10,7 @@ CrossCrease players never build this project. The CrossCrease launcher downloads
 | --- | --- |
 | `crosscrease-nhl17-runtime-<version>-windows-x64.zip` | `runtime\shadPS4.exe` and its Visual C++ runtime DLLs, `runtime\defaults\user\` (default `config.json` and `users.json`), `tools\crosscrease-nhl17.exe` (built from `tools\start\CrossCreaseNhl17.cs` by `tools\build_start_program.ps1`), `tools\run_nhl17.ps1`, `tools\run_nhl17_online.ps1`, `tools\rename_online_id.ps1`, `LICENSE`, `LICENSES\`, a `README.txt` that names the exact source tag, and `online\`: the public client files from the Blaze project's NHL 17 player pack (`server_connection.json`, `requirements.json`, `README.md`, and `generated\` with the server's public CA certificate, trust patch and trust manifest). |
 | `crosscrease-nhl17-feed.json` | The list the launcher reads: release version, minimum launcher version, and each package's version, size and SHA-256. |
-| `SHA256SUMS.txt` | Checksum of the ZIP file. |
+| `SHA256SUMS.txt` | Checksum of the ZIP file (step 7 adds the launcher ZIPs' lines). |
 
 Packages are built from an allowlist. The script never includes game files, `game-UPDATE`, console firmware, `keys.json`, saves, caches, logs, or the developer's `runtime\user` folder. It refuses to package if any of the online files contains a PEM private key or if the trust manifest reports one.
 
@@ -35,6 +35,7 @@ Packages are built from an allowlist. The script never includes game files, `gam
 5. Test it with the launcher before publishing: put the feed into `%LOCALAPPDATA%\CrossCrease\feeds.json` (see the launcher README), then download, play and update through the launcher.
    Release order when the launcher profile depends on a new runtime (launcher 0.6.0 requires runtime 0.2.0 through `minimum_versions`): publish the NHL 17 release first, then the launcher. The feed's `minimum_launcher` makes older launchers ask for a launcher update before they install it.
 6. Tag the source as `v<version>`, create the GitHub release `v<version>` in `CrossCrease/nhl17`, and upload all three files unchanged. Mark prereleases as prereleases, because the launcher's feed URL (`releases/latest/download/crosscrease-nhl17-feed.json`) only follows full releases.
+7. Attach the current launcher: in the `launcher` repository, run `.\publish_to_games.ps1`. It adds `crosscrease-launcher-<version>-windows-x64.zip` and `crosscrease-launcher-windows-x64.zip` to this release and their lines to its `SHA256SUMS.txt`. The README's download link (`releases/latest/download/crosscrease-launcher-windows-x64.zip`) needs that file on the latest release. Start the release notes with: "New here? Download `crosscrease-launcher-windows-x64.zip` below, unzip it and start `CrossCrease.exe`. It installs this runtime for you."
 
 The release tag must contain the exact source of the published `shadPS4.exe`. shadPS4 is GPL-2.0-or-later, and the runtime package's `README.txt` points players to that tag.
 

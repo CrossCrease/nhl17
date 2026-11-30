@@ -12,12 +12,26 @@ This is **not** an official shadPS4 release. Please report problems with this bu
 
 ## Playing
 
+### Download
+
+**[Download the CrossCrease launcher](https://github.com/CrossCrease/nhl17/releases/latest/download/crosscrease-launcher-windows-x64.zip)** (Windows 10/11 x64). Unzip it to a folder you own, for example `Documents\CrossCrease`, and start `CrossCrease.exe`. The launcher installs this runtime, keeps it and itself up to date, and starts the game. Every [release](https://github.com/CrossCrease/nhl17/releases) of this repository carries the current launcher, and its notes list what changed in the game.
+
 Most players never build this project. They use the [CrossCrease launcher](https://github.com/CrossCrease/launcher):
 
-1. Install the launcher and select **NHL 17**.
+1. Install the launcher (above) and select **NHL 17**.
 2. Press **Download**. The launcher installs the latest runtime from this repository's [releases](https://github.com/CrossCrease/nhl17/releases) and checks its checksum.
 3. Open **Game settings** and select your game's `eboot.bin` (or its folder).
 4. Press **Play**. The first time, the launcher asks for your online ID (the server can stay `default`). The game then connects to the CrossCrease server. With **Start with the game update** turned off, the base game (1.00) starts online too; base-game players play online against other base-game players only.
+
+### Game modes
+
+These modes are playable online on the CrossCrease server:
+
+- **Online Versus**
+- **Online Shootout**
+- **Online Team Play**
+- **EASHL**: most game modes
+- **HUT** (Hockey Ultimate Team): some features; still experimental
 
 ### What you need
 
