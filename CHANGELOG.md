@@ -4,13 +4,16 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+## 0.4.13 — Fix for a crash while taking a shot
+
 - README: a launcher download link at the top, and the list of playable online modes. Each release now
   also carries the current launcher (`crosscrease-launcher-windows-x64.zip`), attached by the launcher's
   `publish_to_games.ps1`.
 - Fix (report #7): a crash while taking a shot (access violation in a "General Job" thread). The
   game looks up a player slot, gets "no player" (-1) back and uses it without checking. A new entry
   in `patches/nhl17-compat.xml` (1.00 and 1.08) adds the missing check and takes the game's own
-  "no player" path. Checked against both eboots; the crash itself was not reproduced here.
+  "no player" path. Checked against both eboots; the crash itself was not reproduced here, and this release was
+  not tested in a match before publishing.
 - The compatibility patch now also loads for the base game (1.00, the version most players use).
   Before, it was left out with `-BaseOnly`. Its earlier entries are 1.08-only and still apply
   only to 1.08.
