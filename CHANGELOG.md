@@ -14,6 +14,9 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 - The compatibility patch now also loads for the base game (1.00, the version most players use).
   Before, it was left out with `-BaseOnly`. Its earlier entries are 1.08-only and still apply
   only to 1.08.
+- The feed (`crosscrease-nhl17-feed.json`) lists what the last releases changed (`changes`: the
+  version and summary of each `CHANGELOG.md` release heading). Launcher 0.12.0 and newer show the
+  ones a player is missing when they press Play on an older runtime.
 
 ## 0.4.12 — Fix for a freeze in matches, clearer start-up errors
 

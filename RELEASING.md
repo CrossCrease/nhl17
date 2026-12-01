@@ -21,7 +21,7 @@ Packages are built from an allowlist. The script never includes game files, `gam
 ## Steps
 
 1. Build the runtime: `powershell -NoProfile -ExecutionPolicy Bypass -File tools\build_windows.ps1`, then copy the resulting `shadPS4.exe` into `runtime\` as usual.
-2. Set the version in `tools\release\VERSION` and add an entry to `CHANGELOG.md` (semantic versioning; use `-rc.1` etc. for prereleases).
+2. Set the version in `tools\release\VERSION` and add an entry to `CHANGELOG.md` (semantic versioning; use `-rc.1` etc. for prereleases). Its heading, `## <version> — <summary>`, is what players see: the feed lists the summaries of the last releases, and the launcher (0.12.0+) shows those newer than the player's runtime when it asks them to update before playing. Write the summary for players ("Fix for a freeze in matches"), not for developers.
 3. If the default player configuration changed, update `tools\release\defaults\user\config.json` / `users.json`. They must not contain personal addresses, online IDs or credentials.
 4. Package:
 

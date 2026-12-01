@@ -115,6 +115,18 @@ $runtimePackage = New-Package $runtimeStage "crosscrease-nhl17-runtime-$version-
 
 Remove-Item -LiteralPath $staging -Recurse -Force
 
+# What each release changed, newest first: the "## <version> - <summary>" (dash or em dash) headings of CHANGELOG.md up to
+# this release. Launcher 0.12.0+ shows the ones newer than the player's runtime when it offers the update.
+$changes = @()
+foreach ($line in Get-Content -LiteralPath (Join-Path $root 'CHANGELOG.md') -Encoding UTF8) {
+    if ($line -match '^## (\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?) [-\u2013\u2014]+ (.+)$') {
+        if ($changes.Count -eq 0 -and $Matches[1] -ne $version) { continue }
+        $changes += [ordered]@{ version = $Matches[1]; summary = $Matches[2].Trim() }
+        if ($changes.Count -ge 12) { break }
+    }
+}
+if ($changes.Count -eq 0 -or $changes[0].version -ne $version) { throw "CHANGELOG.md has no '## $version - <summary>' heading." }
+
 $feed = [ordered]@{
     schema_version = 1
     game = 'nhl17'
@@ -124,6 +136,7 @@ $feed = [ordered]@{
     notes_url = "https://github.com/$Repository/releases/tag/v$version"
     source_url = $sourceUrl
     minimum_launcher = $MinimumLauncher
+    changes = $changes
     packages = @(
         [ordered]@{
             id = 'runtime'; name = 'NHL 17 runtime'; version = $version
