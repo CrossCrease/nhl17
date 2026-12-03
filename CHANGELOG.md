@@ -4,6 +4,16 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- Fix (reports #6, #8): "Device lost during submit" crashes on NVIDIA cards in menus. Image copies
+  made when the emulator enlarges a cached texture (more layers or mip levels, or a different
+  size at the same address) could reach past the end of the source or destination image. Vulkan
+  leaves such copies undefined and an NVIDIA driver can drop the GPU over them. The copies are now
+  limited to what both images hold (`CopyImage`, `CopyMip`, `ResolveImage`). The crash was not
+  reproduced here, so this is the likely cause, not a confirmed one.
+- When the graphics device is lost, the log now records the driver's fault report
+  (`VK_EXT_device_fault`, where the driver offers it) and the GPU memory in use, so the next
+  report of this kind shows what failed.
+
 ## 0.4.13 — Fix for a crash while taking a shot
 
 - README: a launcher download link at the top, and the list of playable online modes. Each release now

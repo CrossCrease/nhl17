@@ -354,6 +354,9 @@ void Scheduler::RecorderSubmit(SubmitInfo info, vk::CommandBuffer upload, u64 si
     {
         std::scoped_lock lk{submit_mutex};
         const auto submit_result = instance.GetGraphicsQueue().submit(submit_info, info.fence);
+        if (submit_result == vk::Result::eErrorDeviceLost) {
+            instance.LogDeviceLost("queue submit");
+        }
         ASSERT_MSG(submit_result != vk::Result::eErrorDeviceLost, "Device lost during submit");
     }
     submitted_tick.store(signal_value, std::memory_order_release);
@@ -426,6 +429,9 @@ void Scheduler::SubmitExecution(SubmitInfo& info) {
 
     ImGui::Core::TextureManager::Submit();
     auto submit_result = instance.GetGraphicsQueue().submit(submit_info, info.fence);
+    if (submit_result == vk::Result::eErrorDeviceLost) {
+        instance.LogDeviceLost("queue submit");
+    }
     ASSERT_MSG(submit_result != vk::Result::eErrorDeviceLost, "Device lost during submit");
 
     work_semaphore.Refresh();
