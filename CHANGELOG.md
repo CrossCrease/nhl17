@@ -4,6 +4,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+## 0.4.14 — Fix for a graphics crash in menus
+
 - Fix (reports #6, #8): "Device lost during submit" crashes on NVIDIA cards in menus. Image copies
   made when the emulator enlarges a cached texture (more layers or mip levels, or a different
   size at the same address) could reach past the end of the source or destination image. Vulkan
