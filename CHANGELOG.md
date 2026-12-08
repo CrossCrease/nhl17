@@ -4,6 +4,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+## 0.4.15 — Fix for the game closing without a real crash
+
 - Fix (report #11): the game closed with "Unhandled Exception code 0x6bf" although nothing had
   gone wrong. The emulator's crash handler sees every Windows exception first, including
   software exceptions that Windows DLLs raise and catch themselves (here an RPC call failure),
