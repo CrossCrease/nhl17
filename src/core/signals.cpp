@@ -182,6 +182,16 @@ static LONG WINAPI SignalHandler(EXCEPTION_POINTERS* pExp) noexcept {
         }
     }
 
+    // CrossCrease (report #11): a vectored handler sees every exception first, before the
+    // try/except blocks that expect it. Windows DLLs raise software exceptions that they catch
+    // themselves (RpcRaiseException with 0x6bf, C++ throws, ...); treating those as a crash
+    // shut the game down although nothing was wrong. Only hardware faults, which map to a
+    // guest signal, are reported here. Any other exception goes on to the normal handlers;
+    // if none takes it, UnhandledExceptionReporter writes the crash report.
+    if (guest_info._si_signo == 0) {
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+
     const bool report_unhandled =
         use_static_windows_guest_red_zone_protection ? static_protection_exception : true;
     if (report_unhandled) {
@@ -191,6 +201,20 @@ static LONG WINAPI SignalHandler(EXCEPTION_POINTERS* pExp) noexcept {
         Common::Singleton<Core::Emulator>::Instance()->Shutdown();
     }
 
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
+// Last chance: an exception that no handler took. The process ends after this returns.
+static LONG WINAPI UnhandledExceptionReporter(EXCEPTION_POINTERS* pExp) noexcept {
+    if (pExp != nullptr && pExp->ExceptionRecord != nullptr) {
+        const DWORD code = pExp->ExceptionRecord->ExceptionCode;
+        const PVOID address = pExp->ExceptionRecord->ExceptionAddress;
+        LOG_CRITICAL(Debug, "Unhandled Exception code {:#x} at {}", code, address);
+        LogUnhandledExceptionContext(pExp->ContextRecord);
+        Common::WriteCrashReport("exception", fmt::format("{:#x}", code),
+                                 fmt::format("{}", address));
+        Common::Singleton<Core::Emulator>::Instance()->Shutdown();
+    }
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
@@ -374,6 +398,7 @@ SignalDispatch::SignalDispatch() {
 #if defined(_WIN32)
     ASSERT_MSG(handle = AddVectoredExceptionHandler(0, SignalHandler),
                "Failed to register exception handler.");
+    SetUnhandledExceptionFilter(UnhandledExceptionReporter);
 #else
     struct sigaction action{};
     action.sa_sigaction = SignalHandler;

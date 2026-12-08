@@ -4,6 +4,13 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- Fix (report #11): the game closed with "Unhandled Exception code 0x6bf" although nothing had
+  gone wrong. The emulator's crash handler sees every Windows exception first, including
+  software exceptions that Windows DLLs raise and catch themselves (here an RPC call failure),
+  and shut the game down on them. Only hardware faults are now treated as a crash at that
+  point; other exceptions go on to their normal handlers, and a crash report is written only
+  if none of them takes the exception.
+
 ## 0.4.14 — Fix for a graphics crash in menus
 
 - Fix (reports #6, #8): "Device lost during submit" crashes on NVIDIA cards in menus. Image copies
