@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <chrono>
+#include <string>
 #include <span>
 #include <string>
 
@@ -75,6 +77,10 @@ public:
     void SetIcon(std::span<const u8> png_data);
 
     void WaitEvent();
+    // Base title; the current FPS is appended about once per second.
+    void SetBaseTitle(std::string title) {
+        base_title = std::move(title);
+    }
     void InitTimers();
 
     void RequestKeyboard();
@@ -82,6 +88,7 @@ public:
 
 private:
     void OnResize();
+    void UpdateTitleFps();
     void OnKeyboardMouseInput(const SDL_Event* event);
     void OnGamepadEvent(const SDL_Event* event);
 
@@ -93,6 +100,9 @@ private:
     SDL_Window* window{};
     bool is_shown{};
     bool is_open{true};
+    std::string base_title;
+    std::chrono::steady_clock::time_point fps_time{};
+    s32 fps_last_frames{};
 };
 
 void SetWindowIcon(SDL_Window* window, const std::vector<u8>& png);

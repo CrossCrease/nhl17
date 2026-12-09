@@ -82,6 +82,14 @@ static OrbisPadButtonDataOffset SDLGamepadToOrbisButton(u8 button) {
     }
 }
 
+// Wakes the main thread's SDL_WaitEvent once per second so the window title can show the FPS.
+static Uint32 SDLCALL TitleTick(void*, SDL_TimerID, Uint32 interval) {
+    SDL_Event event{};
+    event.type = SDL_EVENT_USER;
+    SDL_PushEvent(&event);
+    return interval;
+}
+
 static Uint32 SDLCALL PollController(void* userdata, SDL_TimerID timer_id, Uint32 interval) {
     auto* controller = reinterpret_cast<Input::GameController*>(userdata);
     controller->PollState();
@@ -201,6 +209,24 @@ void WindowSDL::SetIcon(std::span<const u8> png_data) {
     SetWindowIcon(window, std::vector<u8>(png_data.begin(), png_data.end()));
 }
 
+void WindowSDL::UpdateTitleFps() {
+    if (base_title.empty()) {
+        return;
+    }
+    const auto now = std::chrono::steady_clock::now();
+    const auto elapsed = std::chrono::duration<double>(now - fps_time).count();
+    if (elapsed < 1.0) {
+        return;
+    }
+    const s32 frames = static_cast<s32>(DebugState.GetFrameNum());
+    if (fps_time.time_since_epoch().count() != 0) {
+        const int fps = static_cast<int>((frames - fps_last_frames) / elapsed + 0.5);
+        SDL_SetWindowTitle(window, fmt::format("{} | {} FPS", base_title, fps).c_str());
+    }
+    fps_time = now;
+    fps_last_frames = frames;
+}
+
 void WindowSDL::WaitEvent() {
     // Called on main thread
     SDL_Event event;
@@ -208,6 +234,7 @@ void WindowSDL::WaitEvent() {
     if (!SDL_WaitEvent(&event)) {
         return;
     }
+    UpdateTitleFps();
 
     if (Libraries::Mouse::PushSDLEvent(event) || Libraries::Keyboard::PushSDLEvent(event)) {
         return;
@@ -343,6 +370,7 @@ void WindowSDL::InitTimers() {
     for (int i = 0; i < 4; ++i) {
         SDL_AddTimer(4, &PollController, controllers[i]);
     }
+    SDL_AddTimer(1000, &TitleTick, nullptr);
     SDL_AddTimer(33, Input::MousePolling, (void*)controllers[0]);
 }
 

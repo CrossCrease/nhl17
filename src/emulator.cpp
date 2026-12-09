@@ -589,31 +589,45 @@ void Emulator::Run(std::filesystem::path file, std::vector<std::string> args,
     game_info.trophy_index_map =
         ExtractTrophies("/app0/sce_sys/npbind.dat", "/app0/sce_sys/trophy");
 
-    std::string game_title = fmt::format("{} - {} <{}>", id, title, app_version);
-    std::string window_title = "";
-    std::string remote_url(Common::g_scm_remote_url);
-    std::string remote_host = Common::GetRemoteNameFromLink();
-    if (Common::g_is_release) {
-        if (remote_host == "shadps4-emu" || remote_url.length() == 0) {
-            window_title = fmt::format("shadPS4 v{} | {}", Common::g_version, game_title);
+    // CrossCrease<NN> | <game> <CUSA id> <app version> | <runtime version>, NN = NHL year of the game
+    std::string clean_title;
+    for (size_t i = 0; i < title.size();) {
+        // Drop the trademark signs (U+2122, U+00AE, U+00A9) from the game title.
+        if (title.compare(i, 3, "\xE2\x84\xA2") == 0) {
+            i += 3;
+        } else if (title.compare(i, 2, "\xC2\xAE") == 0 || title.compare(i, 2, "\xC2\xA9") == 0) {
+            i += 2;
         } else {
-            window_title =
-                fmt::format("shadPS4 {}/v{} | {}", remote_host, Common::g_version, game_title);
-        }
-    } else {
-        if (remote_host == "shadps4-emu" || remote_url.length() == 0) {
-            window_title = fmt::format("shadPS4 v{} {} {} | {}", Common::g_version,
-                                       Common::g_scm_branch, Common::g_scm_desc, game_title);
-        } else {
-            window_title = fmt::format("shadPS4 v{} {}/{} {} | {}", Common::g_version, remote_host,
-                                       Common::g_scm_branch, Common::g_scm_desc, game_title);
+            clean_title += title[i++];
         }
     }
+    while (!clean_title.empty() && clean_title.back() == ' ') {
+        clean_title.pop_back();
+    }
+    // The runtime version is the CrossCrease release tag (vX.Y.Z[-N-gHASH]).
+    std::string runtime_version(Common::g_scm_desc);
+    if (!runtime_version.empty() && runtime_version[0] == 'v') {
+        runtime_version.erase(0, 1);
+    }
+    if (const auto pos = runtime_version.find("-0-g"); pos != std::string::npos) {
+        runtime_version.erase(pos);
+    }
+    std::string brand = "CrossCrease";
+    if (const auto pos = clean_title.find("NHL "); pos != std::string::npos) {
+        size_t end = pos + 4;
+        while (end < clean_title.size() && clean_title[end] >= '0' && clean_title[end] <= '9') {
+            ++end;
+        }
+        brand += clean_title.substr(pos + 4, end - (pos + 4));
+    }
+    std::string window_title =
+        fmt::format("{} | {} {} {} | {}", brand, clean_title, id, app_version, runtime_version);
     window = std::make_unique<Frontend::WindowSDL>(EmulatorSettings.GetWindowWidth(),
                                                    EmulatorSettings.GetWindowHeight(), controllers,
                                                    window_title);
 
     g_window = window.get();
+    window->SetBaseTitle(window_title);
 
     if (auto icon = mnt->ReadFile("/app0/sce_sys/icon0.png")) {
         window->SetIcon(*icon);

@@ -4,6 +4,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- **Window title and FPS.** The game window is now named `CrossCrease<NN> | <game> <CUSA id> <game version> | <runtime version>` (NN = the NHL year taken from the game title), for example `CrossCrease20 | NHL 20 CUSA15447 01.00 | 0.4.16`, and shows the current FPS at its end, updated once per second. The runtime version comes from the git tag (`g_scm_desc`); the title is built in `src/emulator.cpp`, the FPS update in `WindowSDL::UpdateTitleFps` (`src/sdl_window.cpp`, from the main-thread event loop, counting `DebugState.GetFrameNum()`). The `--show-fps` overlay is unchanged.
+
 ## 0.4.16 — Watch online games live on crosscrease.com
 
 - **Live rink (CrossCrease live).** During an online game on a CrossCrease server, the runtime sends
