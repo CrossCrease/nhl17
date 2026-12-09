@@ -6,8 +6,7 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 - **Live rink (CrossCrease live).** During an online game on a CrossCrease server, the runtime sends
   where the puck and the players are, the clock, the period, goals and the team stats to the server,
-  so crosscrease.com can show the game live. NHL 17 1.08 only for now (1.00 is off until its
-  addresses are checked). Research notes: `documents/live-rink.md`.
+  so crosscrease.com can show the game live. Works with NHL 17 1.00 and 1.08. Research notes: `documents/live-rink.md`.
 
 ## 0.4.15 — Fix for the game closing without a real crash
 

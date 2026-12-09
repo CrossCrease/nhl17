@@ -53,8 +53,8 @@ struct Layout {
 constexpr std::array<Layout, 2> LAYOUTS{{
     {"1.08", 0x33476eb, 0x4757a4c, 0x4757a70, 0x46acd70, 0x4787590, 0x472f2e0, 0x3e0a5f0,
      0x3ef9bf8},
-    // 1.00: candidates in documents/live-rink.md; off until checked on a running 1.00 game.
-    {"1.00", 0, 0, 0, 0, 0, 0, 0, 0},
+    {"1.00", 0x32acb0b, 0x46a7bac, 0x46a7bd0, 0x45fe890, 0x46d7540, 0x467f5f0, 0x3d64850,
+     0x3e52d08},
 }};
 constexpr int SLOT_COUNT = 14;
 constexpr u64 SLOT_SIZE = 0x720;

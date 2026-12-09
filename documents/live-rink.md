@@ -47,20 +47,24 @@ into), the clock, the period in the third period, puck and player movement, team
 pause screen. End to end with a local server17: runtime reports, server answers `live`, the website
 draws the rink.
 
-## NHL 17 1.00 (not on yet)
+## NHL 17 1.00
 
-Ported from 1.08 by matching the code that uses each address (count of agreeing references):
+Ported from 1.08 by matching the code that uses each address, then checked on a running 1.00 Play
+Now game (Pittsburgh home vs San Jose): clock ticks counting down with the displayed clock, period 0
+in the first period, the puck, all 12 players in the slots (team 0 home), the rink width, and 209
+live scoreboard bindings whose records carry the value vtable.
 
-| What | 1.00 candidate |
+| What | 1.00 vaddr |
 | --- | --- |
-| `Game_Clock` text | 0x32acb0b (exact string) |
-| Period | 0x45fe890 (1581) |
-| Clock ticks | 0x46f15a0 (12) |
-| Rink half width | 0x46f157c (12) |
-| Puck | 0x46d7540 (75) |
-| Player slots | 0x467f5f0 or 0x46c3f30 (33 each) |
-| Binding vtable | 0x3d64850 (120) |
-| Value record vtable | 0x3e52d08 (81) |
+| `Game_Clock` text | 0x32acb0b |
+| Rink half width | 0x46a7bac |
+| Clock ticks | 0x46a7bd0 |
+| Period | 0x45fe890 |
+| Displayed clock seconds | 0x45fe884 |
+| Puck | 0x46d7540 |
+| Player slots | 0x467f5f0 |
+| Binding vtable | 0x3d64850 |
+| Value record vtable | 0x3e52d08 |
 
-Check them on a running 1.00 game (`run_nhl17.ps1 -BaseOnly`, a Play Now game), then fill in the
-1.00 entry of `LAYOUTS`. The base game needs its own profile (it cannot load the update's).
+The code-matching port got the clock and rink width wrong (0x46f15a0 / 0x46f157c read 0); they were
+found by value instead, 0x24 apart as in 1.08.
