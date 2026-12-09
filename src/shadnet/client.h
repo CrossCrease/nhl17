@@ -84,6 +84,8 @@ enum class CommandType : u16 {
     SetAppearOffline = 40,
     LookupOnlineId = 41,
     GetAuthorizationCode = 42,
+    // CrossCrease extensions (CrossCrease servers only).
+    CrossCreaseLive = 51, // live rink report: JSON body, reply {"live": bool}
     // Matchmaking
     ContextStart = 100,
     CreateRoom = 101,
