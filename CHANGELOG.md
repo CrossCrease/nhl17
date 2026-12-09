@@ -4,6 +4,12 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+## 0.4.16 — Watch online games live on crosscrease.com
+
+- **Live rink (CrossCrease live).** During an online game on a CrossCrease server, the runtime sends
+  where the puck and the players are, the clock, the period, goals and the team stats to the server,
+  so crosscrease.com can show the game live. Works with NHL 17 1.00 and 1.08. Research notes: `documents/live-rink.md`.
+
 ## 0.4.15 — Fix for the game closing without a real crash
 
 - Fix (report #11): the game closed with "Unhandled Exception code 0x6bf" although nothing had
