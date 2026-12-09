@@ -83,6 +83,12 @@ int GameController::ReadStates(State* states, int states_num) {
         return 1;
     }
 
+    // The poll timer queues a report every 4 ms, faster than games read them. Hand out only the
+    // newest reports: returning the oldest of 64 queued reports delays every input by ~250 ms.
+    while (m_states_queue.Size() > static_cast<u64>(states_num)) {
+        m_states_queue.Pop();
+    }
+
     int read_count = 0;
     while (read_count < states_num) {
         auto state = m_states_queue.Pop();

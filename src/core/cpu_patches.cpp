@@ -24,6 +24,7 @@
 #include "common/arch.h"
 #include "common/assert.h"
 #include "common/decoder.h"
+#include "common/native_clock.h"
 #include "common/signal_context.h"
 #include "common/types.h"
 #include "core/signals.h"
@@ -2700,6 +2701,257 @@ static void PatchesInit() {
     }
 }
 
+// ============================================================================
+// Guest TSC
+// ============================================================================
+//
+// The guest TSC ticks at Common::GuestTscFrequency (the PS4's rate), which is also what
+// sceKernelGetTscFrequency reports. Games that read the TSC directly and divide by a hardcoded
+// PS4 rate (NHL 15) would otherwise run at host rate / PS4 rate speed. Each RDTSC in guest code
+// becomes a jump to a trampoline that reads the host TSC and scales it like
+// Common::HostToGuestTsc, then runs the instructions the jump displaced and jumps back.
+
+/// Instructions that may follow RDTSC and be copied unchanged into the trampoline.
+static bool IsTscRelocatable(const ZydisDecodedInstruction& instruction,
+                             const ZydisDecodedOperand* operands) {
+    if (instruction.attributes & ZYDIS_ATTRIB_IS_RELATIVE) {
+        return false;
+    }
+    switch (instruction.meta.category) {
+    case ZYDIS_CATEGORY_COND_BR:
+    case ZYDIS_CATEGORY_UNCOND_BR:
+    case ZYDIS_CATEGORY_CALL:
+    case ZYDIS_CATEGORY_RET:
+    case ZYDIS_CATEGORY_SYSCALL:
+    case ZYDIS_CATEGORY_INTERRUPT:
+        return false;
+    default:
+        break;
+    }
+    if (instruction.mnemonic == ZYDIS_MNEMONIC_RDTSC ||
+        instruction.mnemonic == ZYDIS_MNEMONIC_RDTSCP) {
+        return false;
+    }
+    for (u32 i = 0; i < instruction.operand_count; i++) {
+        const auto& operand = operands[i];
+        if (operand.type != ZYDIS_OPERAND_TYPE_MEMORY) {
+            continue;
+        }
+        if (operand.mem.base == ZYDIS_REGISTER_RIP || operand.mem.segment == ZYDIS_REGISTER_FS ||
+            operand.mem.segment == ZYDIS_REGISTER_GS || IsStackPointerRegister(operand.mem.base)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// True for the instructions compilers emit to combine EDX:EAX after RDTSC.
+static bool IsTscCombine(const ZydisDecodedInstruction& instruction,
+                         const ZydisDecodedOperand* operands) {
+    if (instruction.operand_count_visible != 2 ||
+        operands[0].type != ZYDIS_OPERAND_TYPE_REGISTER) {
+        return false;
+    }
+    if (instruction.mnemonic == ZYDIS_MNEMONIC_MOV &&
+        operands[1].type == ZYDIS_OPERAND_TYPE_REGISTER &&
+        operands[0].reg.value == ZYDIS_REGISTER_EAX && operands[1].reg.value == ZYDIS_REGISTER_EAX) {
+        return true;
+    }
+    return instruction.mnemonic == ZYDIS_MNEMONIC_SHL &&
+           operands[0].reg.value == ZYDIS_REGISTER_RDX &&
+           operands[1].type == ZYDIS_OPERAND_TYPE_IMMEDIATE && operands[1].imm.value.u == 32;
+}
+
+/// True when the instruction directly uses the EAX/EDX result of RDTSC on its own
+/// ("mov r12d, eax; mov r13d, edx" or "mov ebx, edx"), which also marks a real RDTSC read.
+static bool IsTscHalfRead(const ZydisDecodedInstruction& instruction,
+                          const ZydisDecodedOperand* operands) {
+    if (instruction.mnemonic != ZYDIS_MNEMONIC_MOV || instruction.operand_count_visible != 2 ||
+        operands[0].type != ZYDIS_OPERAND_TYPE_REGISTER ||
+        operands[1].type != ZYDIS_OPERAND_TYPE_REGISTER) {
+        return false;
+    }
+    const auto source = operands[1].reg.value;
+    return source == ZYDIS_REGISTER_EAX || source == ZYDIS_REGISTER_EDX;
+}
+
+/// Alignment padding the compiler places between functions.
+static bool IsPadding(const ZydisDecodedInstruction& instruction) {
+    return instruction.mnemonic == ZYDIS_MNEMONIC_NOP || instruction.mnemonic == ZYDIS_MNEMONIC_INT3;
+}
+
+static void GenerateGuestTsc(Xbyak::CodeGenerator& c, const u8* displaced, size_t displaced_size,
+                             const u8* return_address) {
+    using namespace Xbyak::util;
+    // Keep the guest red zone below RSP intact while using the stack.
+    c.lea(rsp, ptr[rsp - static_cast<int>(GuestRedZoneSize)]);
+    c.pushfq();
+    c.push(rcx);
+    c.rdtsc();
+    c.shl(rdx, 32);
+    c.or_(rax, rdx);
+    c.mov(rcx, Common::GuestTscFactor());
+    c.mul(rcx);
+    c.shrd(rax, rdx, 32);
+    c.mov(rdx, rax);
+    c.shr(rdx, 32);
+    c.mov(eax, eax);
+    c.pop(rcx);
+    c.popfq();
+    c.lea(rsp, ptr[rsp + static_cast<int>(GuestRedZoneSize)]);
+    for (size_t i = 0; i < displaced_size; i++) {
+        c.db(displaced[i]);
+    }
+    c.jmp(return_address, Xbyak::CodeGenerator::LabelType::T_NEAR);
+}
+
+static void PatchGuestTsc(u8* code, u64 code_size) {
+    auto* module = GetModule(code);
+    if (module == nullptr) {
+        return;
+    }
+    std::unique_lock lock{module->mutex};
+    auto* decoder = Common::Decoder::Instance();
+    const u8* end = code + code_size;
+    u32 patched = 0;
+    u32 skipped = 0;
+    ZydisDecodedInstruction instruction;
+    ZydisDecodedOperand operands[ZYDIS_MAX_OPERAND_COUNT];
+
+    // First pass: find the RDTSC reads and every direct branch target, so a patch never
+    // overwrites an instruction that other code jumps into.
+    std::vector<u8*> sites;
+    std::unordered_set<const u8*> branch_targets;
+    for (u8* cursor = code; cursor < end;) {
+        if (!ZYAN_SUCCESS(
+                decoder->decodeInstruction(instruction, operands, cursor, end - cursor))) {
+            cursor++;
+            continue;
+        }
+        if (instruction.mnemonic == ZYDIS_MNEMONIC_RDTSC) {
+            sites.push_back(cursor);
+        } else if ((instruction.attributes & ZYDIS_ATTRIB_IS_RELATIVE) &&
+                   (instruction.meta.category == ZYDIS_CATEGORY_COND_BR ||
+                    instruction.meta.category == ZYDIS_CATEGORY_UNCOND_BR ||
+                    instruction.meta.category == ZYDIS_CATEGORY_CALL) &&
+                   operands[0].type == ZYDIS_OPERAND_TYPE_IMMEDIATE) {
+            branch_targets.insert(cursor + instruction.length +
+                                  static_cast<s64>(operands[0].imm.value.s));
+        }
+        cursor += instruction.length;
+    }
+    // Data inside the code segment (inline jump tables) can put the linear sweep out of step
+    // for a while, so also try every RDTSC byte pattern it missed. The relocation and combine
+    // checks below reject patterns that are not real RDTSC reads.
+    const size_t swept_sites = sites.size();
+    for (u8* cursor = code; cursor + 1 < end; cursor++) {
+        if (cursor[0] == 0x0F && cursor[1] == 0x31 &&
+            !std::binary_search(sites.begin(), sites.begin() + swept_sites, cursor)) {
+            sites.push_back(cursor);
+        }
+    }
+    const std::unordered_set<const u8*> swept(sites.begin(), sites.begin() + swept_sites);
+    std::sort(sites.begin(), sites.end());
+
+    u8* next_free = code;
+    for (u8* site : sites) {
+        if (site < next_free) {
+            continue;
+        }
+        decoder->decodeInstruction(instruction, operands, site, end - site);
+        const u8 rdtsc_length = instruction.length;
+
+        // Take the following instructions until there is room for a near jump.
+        size_t covered = rdtsc_length;
+        bool relocatable = true;
+        bool combines = false;
+        bool returned = false;
+        while (covered < NearJumpSize) {
+            ZydisDecodedInstruction next;
+            ZydisDecodedOperand next_operands[ZYDIS_MAX_OPERAND_COUNT];
+            if (site + covered >= end ||
+                !ZYAN_SUCCESS(decoder->decodeInstruction(next, next_operands, site + covered,
+                                                         end - (site + covered))) ||
+                branch_targets.contains(site + covered)) {
+                relocatable = false;
+                break;
+            }
+            if (returned) {
+                // After "rdtsc; ret" only alignment padding may be overwritten.
+                if (!IsPadding(next)) {
+                    relocatable = false;
+                    break;
+                }
+            } else if (next.mnemonic == ZYDIS_MNEMONIC_RET && next.length == 1 &&
+                       covered == rdtsc_length && swept.contains(site)) {
+                // A helper that returns the TSC ("rdtsc; ret"): the ret moves into the trampoline.
+                returned = true;
+                combines = true;
+            } else if (!IsTscRelocatable(next, next_operands)) {
+                relocatable = false;
+                break;
+            }
+            if (covered == rdtsc_length && swept.contains(site) &&
+                IsTscHalfRead(next, next_operands)) {
+                combines = true;
+            }
+            combines = combines || IsTscCombine(next, next_operands);
+            covered += next.length;
+        }
+        // The EDX:EAX combine may follow a few instructions later (for example
+        // "rdtsc; sub rcx, [rdi]; mov eax, eax"). It only confirms that this is a real
+        // RDTSC read and not data in the code segment; it is not copied.
+        for (size_t ahead = covered, count = 0; relocatable && !combines && count < 4; count++) {
+            ZydisDecodedInstruction next;
+            ZydisDecodedOperand next_operands[ZYDIS_MAX_OPERAND_COUNT];
+            if (site + ahead >= end ||
+                !ZYAN_SUCCESS(decoder->decodeInstruction(next, next_operands, site + ahead,
+                                                         end - (site + ahead))) ||
+                next.meta.category == ZYDIS_CATEGORY_COND_BR ||
+                next.meta.category == ZYDIS_CATEGORY_UNCOND_BR ||
+                next.meta.category == ZYDIS_CATEGORY_CALL ||
+                next.meta.category == ZYDIS_CATEGORY_RET) {
+                break;
+            }
+            combines = IsTscCombine(next, next_operands);
+            ahead += next.length;
+        }
+        if (!relocatable || !combines || module->trampoline_exhausted) {
+            ++skipped;
+            continue;
+        }
+
+        auto& trampoline_gen = module->trampoline_gen;
+        const size_t trampoline_offset = trampoline_gen.getSize();
+        const auto trampoline_ptr = trampoline_gen.getCurr();
+        try {
+            GenerateGuestTsc(trampoline_gen, site + rdtsc_length, covered - rdtsc_length,
+                             site + covered);
+        } catch (const Xbyak::Error& error) {
+            trampoline_gen.setSize(trampoline_offset);
+            if (HandleTrampolineError(module, error)) {
+                ++skipped;
+                continue;
+            }
+            throw;
+        }
+
+        auto& patch_gen = module->patch_gen;
+        patch_gen.reset();
+        patch_gen.setSize(site - patch_gen.getCode());
+        patch_gen.jmp(trampoline_ptr, Xbyak::CodeGenerator::LabelType::T_NEAR);
+        patch_gen.nop(covered - (patch_gen.getCurr() - site));
+        module->patched.insert(site);
+        ++patched;
+        next_free = site + covered;
+    }
+
+    if (patched != 0 || skipped != 0) {
+        LOG_INFO(Core, "Guest TSC: patched {} RDTSC reads, skipped {} (host {} Hz, guest {} Hz)",
+                 patched, skipped, Common::HostTscFrequency(), Common::GuestTscFrequency);
+    }
+}
+
 void RegisterPatchModule(void* module_ptr, u64 module_size, void* trampoline_area_ptr,
                          u64 trampoline_area_size) {
     std::call_once(init_flag, PatchesInit);
@@ -2712,6 +2964,7 @@ void RegisterPatchModule(void* module_ptr, u64 module_size, void* trampoline_are
 }
 
 void PrePatchInstructions(u64 segment_addr, u64 segment_size) {
+    PatchGuestTsc(reinterpret_cast<u8*>(segment_addr), segment_size);
 #if !defined(_WIN32) && !defined(__APPLE__)
     // Linux and others have an FS segment pointing to valid memory, so continue to do full
     // ahead-of-time patching for now until a better solution is worked out.

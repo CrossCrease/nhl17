@@ -8,6 +8,22 @@
 
 namespace Common {
 
+/// TSC frequency of the PS4 (base model). Games may hardcode it instead of asking the kernel
+/// (NHL 15 does), so the guest sees a TSC that ticks at this rate whatever the host's rate is.
+constexpr u64 GuestTscFrequency = 1'610'784'134;
+
+/// Host TSC frequency, measured once.
+u64 HostTscFrequency();
+
+/// 32.32 fixed-point factor from host TSC ticks to guest TSC ticks.
+u64 GuestTscFactor();
+
+/// Converts a host TSC value to the guest TSC: (host * GuestTscFactor()) >> 32.
+u64 HostToGuestTsc(u64 host_tsc);
+
+/// Reads the guest TSC (the host TSC scaled to GuestTscFrequency).
+u64 ReadGuestTsc();
+
 class NativeClock final {
 public:
     explicit NativeClock();

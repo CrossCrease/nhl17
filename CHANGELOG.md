@@ -9,6 +9,12 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
   being shifted by the load base, which broke every absolute address in their code. On Windows this
   needs the low address range free at start: launch the emulator with bottom-up high-entropy ASLR.
   NHL 17 (`ET_SCE_DYNEXEC`) loads exactly as before.
+- **Games that read the CPU clock themselves run at the right speed.** Some games (NHL 15) read
+  the processor's time stamp counter directly and assume the PS4's rate. The runtime now
+  converts those reads to the PS4 rate, so these games no longer run too fast on fast PCs.
+- **Less input delay in games that read pad history.** Reading several controller samples at
+  once returned the oldest queued samples, about a quarter second late; it now returns the
+  newest.
 
 ## 0.4.16 — Watch online games live on crosscrease.com
 

@@ -67,6 +67,17 @@ std::string PadPipe::HandleCommand(const std::string& line) {
     int pressed = -1;
     stream >> name >> pressed;
     std::ranges::transform(name, name.begin(), [](unsigned char c) { return std::tolower(c); });
+    if (name == "lx" || name == "ly" || name == "rx" || name == "ry") {
+        if (pressed < 0 || pressed > 255) {
+            return "ERR expected <lx|ly|rx|ry> <0-255> (128 = centre)";
+        }
+        const Axis axis = name == "lx"   ? Axis::LeftX
+                          : name == "ly" ? Axis::LeftY
+                          : name == "rx" ? Axis::RightX
+                                         : Axis::RightY;
+        (*m_controllers)[0]->Axis(axis, pressed, false);
+        return "OK";
+    }
     if (name == "l2axis" || name == "r2axis") {
         if (pressed < 0 || pressed > 255) {
             return "ERR expected <l2axis|r2axis> <0-255>";
