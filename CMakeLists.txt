@@ -1008,6 +1008,8 @@ set(CORE src/core/aerolib/stubs.cpp
          src/core/module.cpp
          src/core/module.h
          src/core/platform.h
+         src/core/crosscrease_live.cpp
+         src/core/crosscrease_live.h
          src/core/signals.cpp
          src/core/signals.h
          src/core/thread.cpp

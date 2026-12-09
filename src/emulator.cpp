@@ -16,6 +16,7 @@
 #include "common/logging/log.h"
 #include "common/string_util.h"
 #include "common/thread.h"
+#include "core/crosscrease_live.h"
 #include "core/emulator_settings.h"
 #include "core/ipc/ipc.h"
 #ifdef ENABLE_DISCORD_RPC
@@ -694,6 +695,7 @@ void Emulator::Run(std::filesystem::path file, std::vector<std::string> args,
         LOG_CRITICAL(Loader, "Failed to load game's eboot.bin: {}", guest_eboot_path);
         std::quick_exit(0);
     }
+    CrossCreaseLive::Start(linker->GetModule(0)->GetBaseAddress());
 
 #ifdef ENABLE_DISCORD_RPC
     // Discord RPC
