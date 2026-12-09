@@ -158,7 +158,7 @@ public:
     }
 
     bool IsValid() const noexcept {
-        return base_virtual_addr != 0;
+        return aligned_base_size != 0;
     }
 
     bool IsSharedLib() const noexcept {

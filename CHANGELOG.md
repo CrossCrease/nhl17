@@ -4,6 +4,12 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- **Fixed-address games load where they belong.** Older PS4 games built as fixed-address
+  executables (`ET_SCE_EXEC`, for example NHL 15) are now mapped at their own addresses instead of
+  being shifted by the load base, which broke every absolute address in their code. On Windows this
+  needs the low address range free at start: launch the emulator with bottom-up high-entropy ASLR.
+  NHL 17 (`ET_SCE_DYNEXEC`) loads exactly as before.
+
 ## 0.4.16 — Watch online games live on crosscrease.com
 
 - **Live rink (CrossCrease live).** During an online game on a CrossCrease server, the runtime sends

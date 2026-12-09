@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2024-2026 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <limits>
 #include <fmt/format.h>
 #include "common/alignment.h"
 #include "common/arch.h"
@@ -39,6 +40,17 @@ static u64 CalculateBaseSize(const elf_header& ehdr, std::span<const elf_program
         }
     }
     return base_size;
+}
+
+static u64 CalculateImageStart(const elf_header& ehdr, std::span<const elf_program_header> phdr,
+                               u64 align) {
+    u64 image_start = std::numeric_limits<u64>::max();
+    for (u16 i = 0; i < ehdr.e_phnum; i++) {
+        if (phdr[i].p_memsz != 0 && (phdr[i].p_type == PT_LOAD || phdr[i].p_type == PT_SCE_RELRO)) {
+            image_start = std::min(image_start, phdr[i].p_vaddr);
+        }
+    }
+    return Common::AlignDown(image_start, align);
 }
 
 static std::string EncodeId(u64 nVal) {
@@ -116,16 +128,23 @@ void Module::LoadModuleToMemory(u32& max_tls_index) {
     aligned_base_size = Common::AlignUp(base_size, BlockAlign);
 
     // Reserve memory area for module
-    const bool is_executable =
-        elf_header.e_type == ET_SCE_EXEC || elf_header.e_type == ET_SCE_DYNEXEC;
-    const u64 load_base = is_executable   ? ExecutableLoadBase
-                          : IsSystemLib() ? SystemModuleLoadBase
-                                          : GameModuleLoadBase;
-    void** out_addr = reinterpret_cast<void**>(&base_virtual_addr);
-    s32 result =
-        memory->MapMemory(out_addr, load_base, aligned_base_size + TrampolineSize,
-                          MemoryProt::NoAccess, MemoryMapFlags::NoFlags, VMAType::Reserved, name);
+    const bool is_fixed_executable = elf_header.e_type == ET_SCE_EXEC;
+    const bool is_executable = is_fixed_executable || elf_header.e_type == ET_SCE_DYNEXEC;
+    const u64 image_start =
+        is_fixed_executable ? CalculateImageStart(elf_header, elf_pheader, BlockAlign) : 0;
+    const u64 load_base = is_fixed_executable ? image_start
+                          : is_executable     ? ExecutableLoadBase
+                          : IsSystemLib()     ? SystemModuleLoadBase
+                                              : GameModuleLoadBase;
+    void* image_addr{};
+    void** out_addr = &image_addr;
+    s32 result = memory->MapMemory(
+        out_addr, load_base, aligned_base_size - image_start + TrampolineSize,
+        MemoryProt::NoAccess,
+        is_fixed_executable ? MemoryMapFlags::Fixed : MemoryMapFlags::NoFlags, VMAType::Reserved,
+        name);
     ASSERT_MSG(result == ORBIS_OK, "Failed to reserve memory for module {}", name);
+    base_virtual_addr = std::bit_cast<VAddr>(image_addr) - image_start;
     LOG_INFO(Core_Linker, "Loading module {} to {}", name, fmt::ptr(*out_addr));
 
 #ifdef ARCH_X86_64
@@ -136,7 +155,8 @@ void Module::LoadModuleToMemory(u32& max_tls_index) {
                                MemoryProt::CpuReadWrite | MemoryProt::CpuExec,
                                MemoryMapFlags::Fixed, VMAType::Code, name);
     ASSERT_MSG(result == ORBIS_OK, "Failed to map trampoline area for module {}", name);
-    RegisterPatchModule(*out_addr, aligned_base_size, trampoline_addr, TrampolineSize);
+    RegisterPatchModule(*out_addr, aligned_base_size - image_start, trampoline_addr,
+                        TrampolineSize);
 #endif
 
     LOG_INFO(Core_Linker, "======== Load Module to Memory ========");
