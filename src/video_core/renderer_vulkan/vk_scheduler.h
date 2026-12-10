@@ -604,6 +604,21 @@ public:
     /// Waits until the recording thread has recorded everything passed to Record().
     void SyncRecording();
 
+    /// Waits until the submission that signals tick has reached the graphics queue. With
+    /// threaded recording the recording thread submits later than Flush() returns; work on
+    /// another scheduler that waits for this tick must not be queued before it. Takes no
+    /// locks, so it is safe on any thread that holds none the recording thread needs.
+    void WaitSubmitted(u64 tick) const noexcept {
+        if (!threaded) {
+            return;
+        }
+        u64 current = submitted_tick.load(std::memory_order_acquire);
+        while (current < tick) {
+            submitted_tick.wait(current, std::memory_order_acquire);
+            current = submitted_tick.load(std::memory_order_acquire);
+        }
+    }
+
     /// Counters for frame statistics: direct recordings that had to wait for the recording
     /// thread, and commands recorded through Record(), counted since start.
     struct RecordingStats {
@@ -667,7 +682,7 @@ private:
     void SubmitThreaded(SubmitInfo& info);
 
     /// Recording thread side of SubmitThreaded.
-    void RecorderSubmit(SubmitInfo info, vk::CommandBuffer upload);
+    void RecorderSubmit(SubmitInfo info, vk::CommandBuffer upload, u64 signal_value);
 
     /// The primary command buffer being recorded. With threaded recording it belongs to the
     /// recording thread; other threads may use it only after SyncRecording().
@@ -721,6 +736,8 @@ private:
     std::vector<std::unique_ptr<CommandChunk>> free_chunks;
     u64 dispatched_chunks{};
     std::atomic<u64> completed_chunks{};
+    /// Highest work_semaphore tick whose submission the recording thread has queued.
+    std::atomic<u64> submitted_tick{};
     std::atomic<bool> waiting_for_recording{};
     std::mutex done_mutex;
     std::condition_variable done_cv;

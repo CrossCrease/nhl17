@@ -119,6 +119,10 @@ public:
                                  const std::string& scope,
                                  std::shared_ptr<NpAuth::AuthRequestCtx> ctx);
 
+    // Sends a CrossCrease live rink report (JSON) over the first signed-in user's connection.
+    // False when nobody is signed in. The reply goes to CrossCreaseLive::OnReply.
+    bool SubmitCrossCreaseLive(const std::string& json);
+
     // Sends a session invitation via the WebAPI (POST /v1/sessions/<id>/invitations). Each 'to'
     // entry is an online ID (npid) or a decimal account ID
     bool SendSessionInvitation(s32 user_id, const std::string& session_id,

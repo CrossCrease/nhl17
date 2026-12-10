@@ -302,7 +302,7 @@ namespace CrossCrease.Nhl17
 
                 string arguments = "--show-fps -g \"" + gamePath + "\"";
                 if (baseOnly) arguments += " --ignore-game-patch";
-                string patchFile = CombinePatches(baseOnly, resolution, trustPatch, artifacts, "online");
+                string patchFile = CombinePatches(resolution, trustPatch, artifacts, "online");
                 if (patchFile != null) arguments += " -p \"" + patchFile + "\"";
 
                 var start = new ProcessStartInfo(exe, arguments)
@@ -395,14 +395,15 @@ namespace CrossCrease.Nhl17
             foreach (var folder in Directory.GetDirectories(source)) CopyDirectory(folder, Path.Combine(target, Path.GetFileName(folder)));
         }
 
-        // shadPS4 takes one patch file. The CrossCrease compatibility patch (update 1.08 only) and the
-        // resolution patch (1.00 and 1.08) are combined with the server trust patch.
-        static string CombinePatches(bool baseOnly, string resolution, string trustPatch, string artifacts, string label)
+        // shadPS4 takes one patch file. The CrossCrease compatibility patch and the resolution patch (each
+        // with entries for 1.00 and 1.08; the runtime applies those matching the game version) are
+        // combined with the server trust patch.
+        static string CombinePatches(string resolution, string trustPatch, string artifacts, string label)
         {
             var files = new List<string>();
             string patches = Path.Combine(ToolsDirectory, "..", "patches");
             string compatibility = Path.GetFullPath(Path.Combine(patches, "nhl17-compat.xml"));
-            if (!baseOnly && File.Exists(compatibility)) files.Add(compatibility);
+            if (File.Exists(compatibility)) files.Add(compatibility);
             if (resolution != "900p")
             {
                 string resolutionPatch = Path.GetFullPath(Path.Combine(patches, "nhl17-resolution-" + resolution + ".xml"));

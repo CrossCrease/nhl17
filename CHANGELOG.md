@@ -6,6 +6,70 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 - Developer tool: `tools/run_nhl17_server.ps1 -BaseOnly` starts the base game (1.00) against a
   test server, so online modes can be tested on 1.00, the version most players run.
+
+## 0.4.16 — Watch online games live on crosscrease.com
+
+- **Live rink (CrossCrease live).** During an online game on a CrossCrease server, the runtime sends
+  where the puck and the players are, the clock, the period, goals and the team stats to the server,
+  so crosscrease.com can show the game live. Works with NHL 17 1.00 and 1.08. Research notes: `documents/live-rink.md`.
+
+## 0.4.15 — Fix for the game closing without a real crash
+
+- Fix (report #11): the game closed with "Unhandled Exception code 0x6bf" although nothing had
+  gone wrong. The emulator's crash handler sees every Windows exception first, including
+  software exceptions that Windows DLLs raise and catch themselves (here an RPC call failure),
+  and shut the game down on them. Only hardware faults are now treated as a crash at that
+  point; other exceptions go on to their normal handlers, and a crash report is written only
+  if none of them takes the exception.
+
+## 0.4.14 — Fix for a graphics crash in menus
+
+- Fix (reports #6, #8): "Device lost during submit" crashes on NVIDIA cards in menus. Image copies
+  made when the emulator enlarges a cached texture (more layers or mip levels, or a different
+  size at the same address) could reach past the end of the source or destination image. Vulkan
+  leaves such copies undefined and an NVIDIA driver can drop the GPU over them. The copies are now
+  limited to what both images hold (`CopyImage`, `CopyMip`, `ResolveImage`). The crash was not
+  reproduced here, so this is the likely cause, not a confirmed one.
+- When the graphics device is lost, the log now records the driver's fault report
+  (`VK_EXT_device_fault`, where the driver offers it) and the GPU memory in use, so the next
+  report of this kind shows what failed.
+
+## 0.4.13 — Fix for a crash while taking a shot
+
+- README: a launcher download link at the top, and the list of playable online modes. Each release now
+  also carries the current launcher (`crosscrease-launcher-windows-x64.zip`), attached by the launcher's
+  `publish_to_games.ps1`.
+- Fix (report #7): a crash while taking a shot (access violation in a "General Job" thread). The
+  game looks up a player slot, gets "no player" (-1) back and uses it without checking. A new entry
+  in `patches/nhl17-compat.xml` (1.00 and 1.08) adds the missing check and takes the game's own
+  "no player" path. Checked against both eboots; the crash itself was not reproduced here, and this release was
+  not tested in a match before publishing.
+- The compatibility patch now also loads for the base game (1.00, the version most players use).
+  Before, it was left out with `-BaseOnly`. Its earlier entries are 1.08-only and still apply
+  only to 1.08.
+- The feed (`crosscrease-nhl17-feed.json`) lists what the last releases changed (`changes`: the
+  version and summary of each `CHANGELOG.md` release heading). Launcher 0.12.0 and newer show the
+  ones a player is missing when they press Play on an older runtime.
+
+## 0.4.12 — Fix for a freeze in matches, clearer start-up errors
+
+- Fix (reports #3 and #4): a possible freeze in matches with threaded command recording (new in 0.4.11).
+  The present thread could queue a frame's present while that frame's drawing was still waiting
+  in the recording thread, and then hold the graphics-queue lock that the recording thread
+  needs to submit the drawing. The present thread now waits, without holding any lock, until
+  the frame's drawing has been submitted.
+  Checked in a Play Now match on the NVIDIA test PC (intro, three minutes of play with a goal
+  and replay, 60 fps, no stall). The freeze itself was never reproduced here, so whether this
+  removes it will show in players' reports.
+- Diagnostics (reports #2 and #3): the log file is written to disk once a second. Before, it
+  was only written in 4 KB blocks, so when the game hung or was closed from Windows'
+  "not responding" prompt, the last lines (the ones that show where it stopped) were lost.
+- When Windows has too little memory left to start the game (RAM plus page file; the game
+  commits about 8.3 GB at start), a message now says so and what to do (close programs, let
+  Windows manage the page file) instead of the game ending with a bare assertion (report #5).
+
+## 0.4.11 — Lighter graphics work for slower PCs, 720p option
+
 - Graphics option for slower graphics cards: `-Resolution 720p` (new in-memory patch
   `patches/nhl17-resolution-720p.xml`, base game 1.00 and update 1.08) draws the 3D scene at
   1280x720 instead of the game's own 1600x900 and scales it to the 1080p picture: about a third

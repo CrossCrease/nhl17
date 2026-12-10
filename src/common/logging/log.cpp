@@ -1,8 +1,13 @@
 // SPDX-FileCopyrightText: Copyright 2025-2026 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <chrono>
+#include <condition_variable>
 #include <cstdlib>
 #include <iostream>
+#include <mutex>
+#include <stop_token>
+#include <thread>
 #include <string>
 #include <fmt/std.h>
 #include <spdlog/sinks/async_sink.h>
@@ -41,6 +46,22 @@ static std::shared_ptr<LogFileSink> g_shad_file_sink;
 static std::array<std::unique_ptr<spdlog::logger>, NUM_LOG_CLASSES> ALL_LOGGERS{};
 
 std::array<Level, NUM_LOG_CLASSES> g_class_levels{};
+
+// Writes the log file out once a second. Nothing else flushes it by default, so without this a
+// hang, or a game closed from Windows' "not responding" prompt, loses the last few kilobytes of
+// the log: exactly the lines that would show where the game stopped.
+static std::jthread g_flush_thread;
+
+static void FlushThread(std::stop_token stop) {
+    Common::SetCurrentThreadName("shadPS4:LogFlush");
+    std::mutex mutex;
+    std::condition_variable_any cv;
+    std::unique_lock lock{mutex};
+    while (!stop.stop_requested()) {
+        cv.wait_for(lock, stop, std::chrono::seconds(1), [] { return false; });
+        Flush();
+    }
+}
 
 static spdlog::level ToSpdlog(Level l) {
     return static_cast<spdlog::level>(l);
@@ -145,6 +166,10 @@ void Setup(std::string_view shadps4_filename) {
     g_shad_file_sink->set_pattern("%^%v%$");
 
     UpdateSinks();
+
+    if (!g_flush_thread.joinable()) {
+        g_flush_thread = std::jthread(FlushThread);
+    }
 }
 
 void Switch(std::string_view game_filename, bool append_log) {
@@ -153,12 +178,17 @@ void Switch(std::string_view game_filename, bool append_log) {
     UpdateLogFlushLevel(EmulatorSettings.GetLogFlushLevel());
 
     g_shad_file_sink->_size_limit = EmulatorSettings.GetLogSizeLimit();
-    g_shad_file_sink->session_file_helper_.open(
+    g_shad_file_sink->OpenSession(
         (GetUserPath(Common::FS::PathType::LogDir) / game_filename).string(),
         !(append_log || EmulatorSettings.IsLogAppend()));
 }
 
 void Shutdown() {
+    if (g_flush_thread.joinable()) {
+        g_flush_thread.request_stop();
+        g_flush_thread.join();
+    }
+
     for (auto& logger : ALL_LOGGERS) {
         logger.reset();
     }

@@ -80,12 +80,12 @@ $config.Log.filter = if ($LogFilter) { $LogFilter } elseif ($ProfileScopes) { '*
 $config | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $configPath
 $arguments = '--show-fps -g "' + $gamePath + '"'
 if ($BaseOnly) { $arguments += ' --ignore-game-patch' }
-# shadPS4 takes one patch file. The CrossCrease compatibility patch (update 1.08 only) and the
-# resolution patch (1.00 and 1.08) are combined with the requested patch file, for example the
-# server trust patch.
+# shadPS4 takes one patch file. The CrossCrease compatibility patch and the resolution patch
+# (each with entries for 1.00 and 1.08; the runtime applies those matching the game version) are
+# combined with the requested patch file, for example the server trust patch.
 $patchFiles = @()
 $compatibilityPatch = Join-Path $PSScriptRoot '..\patches\nhl17-compat.xml'
-if (-not $BaseOnly -and (Test-Path -LiteralPath $compatibilityPatch)) { $patchFiles += (Resolve-Path -LiteralPath $compatibilityPatch).Path }
+if (Test-Path -LiteralPath $compatibilityPatch) { $patchFiles += (Resolve-Path -LiteralPath $compatibilityPatch).Path }
 if ($Resolution -ne '900p') {
     $patchFiles += (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..\patches\nhl17-resolution-$Resolution.xml")).Path
 }

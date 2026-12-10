@@ -12,12 +12,26 @@ This is **not** an official shadPS4 release. Please report problems with this bu
 
 ## Playing
 
+### Download
+
+**[Download the CrossCrease launcher](https://github.com/CrossCrease/nhl17/releases/latest/download/crosscrease-launcher-windows-x64.zip)** (Windows 10/11 x64). Unzip it to a folder you own, for example `Documents\CrossCrease`, and start `CrossCrease.exe`. The launcher installs this runtime, keeps it and itself up to date, and starts the game. Every [release](https://github.com/CrossCrease/nhl17/releases) of this repository carries the current launcher, and its notes list what changed in the game.
+
 Most players never build this project. They use the [CrossCrease launcher](https://github.com/CrossCrease/launcher):
 
-1. Install the launcher and select **NHL 17**.
+1. Install the launcher (above) and select **NHL 17**.
 2. Press **Download**. The launcher installs the latest runtime from this repository's [releases](https://github.com/CrossCrease/nhl17/releases) and checks its checksum.
 3. Open **Game settings** and select your game's `eboot.bin` (or its folder).
 4. Press **Play**. The first time, the launcher asks for your online ID (the server can stay `default`). The game then connects to the CrossCrease server. With **Start with the game update** turned off, the base game (1.00) starts online too; base-game players play online against other base-game players only.
+
+### Game modes
+
+These modes are playable online on the CrossCrease server:
+
+- **Online Versus**
+- **Online Shootout**
+- **Online Team Play**
+- **EASHL**: most game modes
+- **HUT** (Hockey Ultimate Team): some features; still experimental
 
 ### What you need
 
@@ -32,7 +46,7 @@ CrossCrease never includes or downloads game files, console firmware, keys or sa
 | --- | --- |
 | `src/`, `externals/`, `CMakeLists.txt` | The emulator source (shadPS4 plus CrossCrease changes). |
 | `tools/run_nhl17.ps1` | Supported way to start the game (configuration, environment, separate player data folder). Applies `patches/nhl17-compat.xml` together with any `-PatchFile`. |
-| `patches/nhl17-compat.xml` | CrossCrease compatibility patch for update 1.08, applied in memory (addresses are ELF virtual address + 0x400000, the shadPS4 convention). Currently fixes the main-menu invitation accept that stayed on "Connecting", and the empty Ranked OTP Quick Match tile on the Online Team Play hub (a `chunkzip_text` line that corrects one hub-script line in `boot.big` as the game reads it; the file on disk is not changed). The file's comments explain each change. |
+| `patches/nhl17-compat.xml` | CrossCrease compatibility patches, applied in memory to the game version each entry names (1.00 or 1.08) (addresses are ELF virtual address + 0x400000, the shadPS4 convention). Currently fixes the main-menu invitation accept that stayed on "Connecting", and the empty Ranked OTP Quick Match tile on the Online Team Play hub (a `chunkzip_text` line that corrects one hub-script line in `boot.big` as the game reads it; the file on disk is not changed), both 1.08 only; and a crash while taking a shot (1.00 and 1.08). The file's comments explain each change. |
 | `patches/nhl17-resolution-720p.xml`, `patches/nhl17-resolution-1080p.xml`, `patches/nhl17-resolution-1440p.xml` | Optional render resolution patches for the base game (1.00) and the update (1.08), applied in memory when `-Resolution 720p`, `1080p` or `1440p` is chosen. The game normally draws at 1600x900 and scales to 1080p; 720p (1280x720) needs about a third less graphics work, for slower graphics cards. The files' comments explain the patched values. |
 | `tools/start/CrossCreaseNhl17.cs`, `tools/build_start_program.ps1` | `crosscrease-nhl17.exe`, what the launcher (0.9.1+) runs: `play` starts the game connected to a CrossCrease server using the runtime package's `online\` files (the base game with `-BaseOnly`; `-Resolution 720p\|900p\|1080p\|1440p` and `-FrameRate 60\|120` for the graphics options; 120 runs offline gameplay at up to 120 fps, online matches stay near 60) and writes `<data>\logs\online-<time>\launch.log`; `rename` renames an online ID. It needs no PowerShell, so it also runs under Wine/Proton. It does the same as the scripts below; keep them in step. |
 | `tools/run_nhl17_online.ps1`, `tools/rename_online_id.ps1` | The same as `crosscrease-nhl17.exe play` / `rename`, as PowerShell scripts: what launchers up to 0.9.0 run, and handy for developer tests. |
