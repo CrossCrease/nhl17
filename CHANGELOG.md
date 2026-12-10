@@ -4,6 +4,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- Developer tool: `tools/run_nhl17_server.ps1 -BaseOnly` starts the base game (1.00) against a
+  test server, so online modes can be tested on 1.00, the version most players run.
 - Graphics option for slower graphics cards: `-Resolution 720p` (new in-memory patch
   `patches/nhl17-resolution-720p.xml`, base game 1.00 and update 1.08) draws the 3D scene at
   1280x720 instead of the game's own 1600x900 and scales it to the 1080p picture: about a third

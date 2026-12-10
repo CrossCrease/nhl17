@@ -6,7 +6,9 @@ param(
     [switch]$FrameStats,
     [switch]$ProfileScopes,
     [string]$RuntimeDirectory = (Join-Path $PSScriptRoot '..\runtime'),
-    [switch]$AllowMultipleInstances
+    [switch]$AllowMultipleInstances,
+    # Start the base game (1.00) without the update, for tests of the base game online.
+    [switch]$BaseOnly
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -87,6 +89,7 @@ try {
     if ($LogFilter) { $launcherArgs.LogFilter = $LogFilter }
     if ($FrameStats) { $launcherArgs.FrameStats = $true }
     if ($ProfileScopes) { $launcherArgs.ProfileScopes = $true }
+    if ($BaseOnly) { $launcherArgs.BaseOnly = $true }
     if ($hostOverrides) { $launcherArgs.NetworkHostOverridesJson = $hostOverrides }
     if ($mode -in 'crosscrease','custom') {
         $configuredPatch = [string]$selection.$mode.trust_patch_file
