@@ -4,6 +4,16 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- **CrossCrease friends panel (F3).** The friends panel every CrossCrease game uses (shared
+  `externals/friends-panel`): friends across NHL 17, NHL 20 and NHL 27 under one CrossCrease ID,
+  which game each friend plays and under which name, chat, friend requests, and Online Versus
+  challenges between friends in the same game and version (the server then pairs only the two of
+  them). The launcher's ticket (`CROSSCREASE_ID_TICKET`) links the NHL 17 account at sign-in.
+- **F3 opens the friends panel; the emulator settings moved to F2.** Saved `global.ini` files with
+  the old keys are swapped once.
+- Sharp overlay text: ImGui fonts use FreeType with light hinting.
+- Pad pipe: `key`, `mouse` and `text` commands (keyboard, mouse and typing for test automation).
+
 ## 0.4.16 — Watch online games live on crosscrease.com
 
 - **Live rink (CrossCrease live).** During an online game on a CrossCrease server, the runtime sends

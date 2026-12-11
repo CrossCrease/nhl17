@@ -9,6 +9,7 @@
 #include <fmt/format.h>
 #include "common/elf_info.h"
 #include "common/logging/log.h"
+#include "core/crosscrease_friends.h"
 #include "core/crosscrease_live.h"
 #include "core/emulator_settings.h"
 #include "core/libraries/net/net_p2p.h"
@@ -722,6 +723,8 @@ void NpHandler::OnAsyncReply(s32 user_id, ShadNet::CommandType cmd, u64 pkt_id,
         OnFriendRequestReply(pkt_id, error);
     } else if (cmd == ShadNet::CommandType::CrossCreaseLive) {
         CrossCreaseLive::OnReply(static_cast<u8>(error), body);
+    } else if (cmd == ShadNet::CommandType::CrossCreaseFriends) {
+        CrossCreaseFriends::OnReply(pkt_id, static_cast<u8>(error), body);
     } else {
         OnScoreReply(user_id, cmd, pkt_id, error, body);
     }
@@ -744,6 +747,24 @@ bool NpHandler::SubmitCrossCreaseLive(const std::string& json) {
     client->SubmitRequest(ShadNet::CommandType::CrossCreaseLive,
                           std::vector<u8>(json.begin(), json.end()));
     return true;
+}
+
+u64 NpHandler::SubmitCrossCreaseFriends(const std::string& json) {
+    std::shared_ptr<ShadNet::ShadNetClient> client;
+    {
+        std::lock_guard lock(m_mutex_clients);
+        for (const auto& [user_id, candidate] : m_clients) {
+            if (candidate && candidate->IsAuthenticated()) {
+                client = candidate;
+                break;
+            }
+        }
+    }
+    if (!client) {
+        return 0;
+    }
+    return client->SubmitRequest(ShadNet::CommandType::CrossCreaseFriends,
+                                 std::vector<u8>(json.begin(), json.end()));
 }
 
 void NpHandler::ResolveOnlineId(
