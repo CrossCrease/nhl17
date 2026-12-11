@@ -4,6 +4,7 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- Friends panel (F3): **Join CrossCreaseNet** for players without a CrossCrease ID: create one (name and password) or sign in, right in the panel; a PC that already has an ID (from the launcher or another game) links on its own.
 - **CrossCrease friends panel (F3).** The friends panel every CrossCrease game uses (shared
   `externals/friends-panel`): friends across NHL 17, NHL 20 and NHL 27 under one CrossCrease ID,
   which game each friend plays and under which name, chat, friend requests, and Online Versus

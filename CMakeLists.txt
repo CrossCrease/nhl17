@@ -1011,6 +1011,8 @@ set(CORE src/core/aerolib/stubs.cpp
          src/core/crosscrease_friends.cpp
          src/core/crosscrease_friends.h
          externals/friends-panel/src/friends_panel.cpp
+         externals/friends-panel/src/id_account.cpp
+         externals/friends-panel/src/id_account.h
          externals/friends-panel/include/crosscrease/friends_panel.h
          src/core/crosscrease_live.cpp
          src/core/crosscrease_live.h
