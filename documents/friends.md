@@ -41,3 +41,28 @@ Online Versus matchmaking (`online_vs`).
   register within a frame or two.
 - Not yet tested on NHL 17: an Online Versus challenge between two NHL 17 players (needs two 1.00
   clients), presence ("where") reporting, and 1.08.
+
+## Verified (2026-12-12, base game 1.00, panel ef75b29)
+
+Two NHL 17 1.00 clients (`run_nhl17_online.ps1 -BaseOnly`, encrypted sign-in on 31318, runtime folders
+without 1.08 roster saves) against a local server17 `friends` build (with `main`'s sign-in hardening
+merged) on the LAN address and a local CrossCrease ID service (`CROSSCREASE_ID_URL`,
+`CROSSCREASE_ID_FILE` pointing at test files):
+
+- Player A had an ID file (written as the launcher writes it): about 30 s after sign-in the account
+  was linked with the panel closed (`links`: `nhl17`, account 11; identity log "link from the friends
+  panel ... 200").
+- Player B had none: F3 showed the Join CrossCreaseNet card; Join with a name created the ID, wrote
+  the ID file and linked the account (`link` 200, "Welcome to CrossCreaseNet").
+- "NHL 17 players" listed A as "NHL 17 as CCFriendA · Online"; Add, then Accept on A: friends, with
+  Chat and VS (same game and version 01.00).
+- Chat both ways, unread badge on the receiver.
+- A challenged B (VS), B accepted ("Open Online Versus ... You will only meet FriendTestA"); both
+  chose Online Versus > Ranked Quick Match: "Match found · You play FriendTestB", team select
+  CCFriendA vs CCFriendB; the ID service showed the challenge `matched` and both players `match`
+  / `versus`.
+
+Not covered: playing that match to the end, presence ("where" in the game: NHL 17 sends none yet, so
+friends show "Online"), 1.08, and creating the ID through the launcher's own window (the test wrote
+the same file format the launcher writes). Cosmetic: the challenge line reads "Online Versus · Online
+Versus" (game mode label next to the mode name).
