@@ -1008,6 +1008,12 @@ set(CORE src/core/aerolib/stubs.cpp
          src/core/module.cpp
          src/core/module.h
          src/core/platform.h
+         src/core/crosscrease_friends.cpp
+         src/core/crosscrease_friends.h
+         externals/friends-panel/src/friends_panel.cpp
+         externals/friends-panel/src/id_account.cpp
+         externals/friends-panel/src/id_account.h
+         externals/friends-panel/include/crosscrease/friends_panel.h
          src/core/crosscrease_live.cpp
          src/core/crosscrease_live.h
          src/core/signals.cpp
@@ -1363,6 +1369,7 @@ target_link_libraries(shadps4 PRIVATE libprotobuf)
 target_link_libraries(shadps4 PRIVATE ZArchive::zarchive)
 target_link_libraries(shadps4 PRIVATE zstd::libzstd)
 target_include_directories(shadps4 PRIVATE "${SHADNET_PROTO_OUT}")
+target_include_directories(shadps4 PRIVATE externals/friends-panel/include)
 
 if (${CMAKE_SYSTEM_NAME} STREQUAL "FreeBSD")
     target_link_libraries(shadps4 PRIVATE "/usr/lib/libusb.so")

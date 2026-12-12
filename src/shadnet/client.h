@@ -86,6 +86,7 @@ enum class CommandType : u16 {
     GetAuthorizationCode = 42,
     // CrossCrease extensions (CrossCrease servers only).
     CrossCreaseLive = 51, // live rink report: JSON body, reply {"live": bool}
+    CrossCreaseFriends = 52, // friends panel: JSON request, reply {"status": int, "value": {...}}
     // Matchmaking
     ContextStart = 100,
     CreateRoom = 101,

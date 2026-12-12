@@ -6,6 +6,23 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 - Developer tool: `tools/run_nhl17_server.ps1 -BaseOnly` starts the base game (1.00) against a
   test server, so online modes can be tested on 1.00, the version most players run.
+- Friends panel (CrossCreaseNet ef75b29, the panel NHL 27 / Faceoff 0.60.0 uses): "NHL 17 players" on top of the
+  friends list opens every NHL 17 player on CrossCreaseNet (online first), each with Add.
+- Friends panel (CrossCreaseNet e97b721): Join with Discord / Sign in with Discord (in the web browser); Connect Discord under Your ID.
+- Friends panel (CrossCreaseNet 7e8444b): join CrossCreaseNet in one click (a name, no password); sign in with a one-time code from another PC; Your ID (person icon) makes codes and adds or changes the password.
+- Security review: the friends panel (CrossCreaseNet a302af5) asks for a one-time ticket for this game account only; a wrong PC clock no longer signs the player out.
+- Friends panel (F3): **Join CrossCreaseNet** for players without a CrossCrease ID: create one (name and password) or sign in, right in the panel; a PC that already has an ID (from the launcher or another game) links on its own.
+- **CrossCrease friends panel (F3).** The friends panel every CrossCrease game uses (shared
+  `externals/friends-panel`): friends across NHL 17, NHL 20 and NHL 27 under one CrossCrease ID,
+  which game each friend plays and under which name, chat, friend requests, and Online Versus
+  challenges between friends in the same game and version (the server then pairs only the two of
+  them). A PC that has a CrossCrease ID (made in the launcher, another game or the panel)
+  links the NHL 17 account on its own after sign-in, through the panel and the server's `link`; a sign-in
+  ticket in `CROSSCREASE_ID_TICKET` is also passed on.
+- **F3 opens the friends panel; the emulator settings moved to F2.** Saved `global.ini` files with
+  the old keys are swapped once.
+- Sharp overlay text: ImGui fonts use FreeType with light hinting.
+- Pad pipe: `key`, `mouse` and `text` commands (keyboard, mouse and typing for test automation).
 
 ## 0.4.16 — Watch online games live on crosscrease.com
 

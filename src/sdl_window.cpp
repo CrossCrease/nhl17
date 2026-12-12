@@ -8,6 +8,7 @@
 #include <SDL3/SDL_timer.h>
 #include <SDL3/SDL_video.h>
 #include <cmrc/cmrc.hpp>
+#include <crosscrease/friends_panel.h>
 #include <stb_image.h>
 
 #include "common/assert.h"
@@ -206,6 +207,13 @@ void WindowSDL::WaitEvent() {
     SDL_Event event;
 
     if (!SDL_WaitEvent(&event)) {
+        return;
+    }
+
+    // The CrossCrease friends panel (F3) goes first: while it is open, the mouse and keyboard
+    // belong to it and the game sees none of their input.
+    CrossCrease::FriendsPanel::Tick(window);
+    if (CrossCrease::FriendsPanel::ProcessInput(window, event)) {
         return;
     }
 

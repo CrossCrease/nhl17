@@ -6,9 +6,12 @@
 #include <bit>
 #include <cstdint>
 #include <SDL3/SDL_events.h>
+#include <crosscrease/friends_panel.h>
 #include <imgui.h>
+#include <misc/freetype/imgui_freetype.h>
 
 #include "common/path_util.h"
+#include "core/crosscrease_friends.h"
 #include "core/debug_state.h"
 #include "core/devtools/layer.h"
 #include "core/emulator_settings.h"
@@ -90,6 +93,10 @@ void Initialize(const ::Vulkan::Instance& instance, const Frontend::WindowSDL& w
     font_cfg.OversampleH = 2;
     font_cfg.OversampleV = 1;
     io.Fonts->Flags |= ImFontAtlasFlags_NoPowerOfTwoHeight;
+    // FreeType with light hinting: overlay text (the friends panel's 11-16 px text included)
+    // stays sharp; stb_truetype has no hinting and looks soft at small sizes.
+    io.Fonts->SetFontLoader(ImGuiFreeType::GetFontLoader());
+    io.Fonts->FontLoaderFlags = ImGuiFreeTypeLoaderFlags_LightHinting;
     const int console_language = EmulatorSettings.GetConsoleLanguage();
     io.FontDefault = FontStack::AddPrimaryUiFont(io.Fonts, 32.0f, console_language, font_cfg, true);
 
@@ -104,6 +111,9 @@ void Initialize(const ::Vulkan::Instance& instance, const Frontend::WindowSDL& w
     FontStack::AddPrimaryUiFont(ImGui::GetIO().Fonts, 64.0f, EmulatorSettings.GetConsoleLanguage(),
                                 font_cfg, true);
 
+    // The CrossCrease friends panel's own font.
+    CrossCrease::FriendsPanel::AddFonts(io);
+
     // Let the atlas size grow to the largest image the device can create,
     // floored to the power of two the packer requires.
     const u32 max_dim = instance.GetPhysicalDevice().getProperties().limits.maxImageDimension2D;
@@ -117,6 +127,7 @@ void Initialize(const ::Vulkan::Instance& instance, const Frontend::WindowSDL& w
 
     ::Core::Devtools::Layer::SetupSettings();
     Sdl::Init(window.GetSDLWindow());
+    CrossCreaseFriends::Start();
 
     const Vulkan::InitInfo vk_info{
         .instance = instance.GetInstance(),
@@ -236,6 +247,7 @@ ImGuiID NewFrame(bool is_reusing_frame) {
     }
 
     Sdl::NewFrame(is_reusing_frame);
+    CrossCrease::FriendsPanel::FeedInput();
     ImGui::NewFrame();
     SetKeyOwner(ImGuiKey_GamepadFaceUp, ImHashStr("shadps4/pad"));
 
@@ -248,6 +260,15 @@ ImGuiID NewFrame(bool is_reusing_frame) {
 
     for (auto* layer : layers) {
         layer->Draw();
+    }
+
+    // The CrossCrease friends panel (F3), drawn at full font scale (the overlays use 0.5).
+    {
+        auto& io = GetIO();
+        const float font_scale = io.FontGlobalScale;
+        io.FontGlobalScale = 1.0f;
+        CrossCrease::FriendsPanel::Draw(io.DisplaySize.x, io.DisplaySize.y, 0.0f);
+        io.FontGlobalScale = font_scale;
     }
 
     return dockId;
@@ -295,7 +316,7 @@ void Render(const vk::CommandBuffer& cmdbuf, const vk::ImageView& image_view,
 
 bool MustKeepDrawing() {
     return std::ranges::any_of(layers, [](Layer* layer) { return layer->ShouldKeepDrawing(); }) ||
-           change_layers.size() > 1;
+           change_layers.size() > 1 || CrossCrease::FriendsPanel::Visible();
 }
 
 } // namespace Core

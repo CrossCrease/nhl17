@@ -1,0 +1,23 @@
+// SPDX-FileCopyrightText: Copyright 2026 CrossCrease
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+// NHL 20's part of the CrossCrease friends panel (externals/friends-panel, the same panel in every
+// CrossCrease game). The panel's requests go to the NHL 20 CrossCrease server over the player's
+// signed-in shadNet connection (command CrossCreaseFriends), which passes them on to the
+// CrossCrease ID service.
+
+#pragma once
+
+#include <vector>
+
+#include "common/types.h"
+
+namespace CrossCreaseFriends {
+
+// Starts the panel (once).
+void Start();
+
+// A reply to a CrossCreaseFriends request (network thread).
+void OnReply(u64 pkt_id, u8 error, const std::vector<u8>& body);
+
+} // namespace CrossCreaseFriends
