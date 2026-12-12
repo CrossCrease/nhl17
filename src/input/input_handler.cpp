@@ -181,14 +181,32 @@ std::filesystem::path GetInputConfigFile(const std::string& game_id) {
             {"hotkey_quit", "lctrl, lshift, end"},
             {"hotkey_volume_up", "kpplus"},
             {"hotkey_volume_down", "kpminus"},
-            {"hotkey_emulator_settings", "f3"},
-            {"hotkey_toggle_friends", "f2"},
+            {"hotkey_emulator_settings", "f2"},
+            {"hotkey_toggle_friends", "f3"},
         };
         std::string legacy_capture_binding;
         bool legacy_capture_binding_found = false;
         std::ifstream global_in(config_file);
         std::string line;
+        // F3 opens the CrossCrease friends panel in every CrossCrease game; the emulator settings
+        // moved to F2. Files saved by older versions keep the old keys: swap them once.
+        std::vector<std::string> raw_lines;
+        bool swapped_hotkeys = false;
         while (std::getline(global_in, line)) {
+            {
+                std::string compact = line;
+                compact.erase(std::remove_if(compact.begin(), compact.end(),
+                                             [](unsigned char c) { return std::isspace(c); }),
+                              compact.end());
+                if (compact == "hotkey_emulator_settings=f3") {
+                    line = "hotkey_emulator_settings = f2";
+                    swapped_hotkeys = true;
+                } else if (compact == "hotkey_toggle_friends=f2") {
+                    line = "hotkey_toggle_friends = f3";
+                    swapped_hotkeys = true;
+                }
+                raw_lines.push_back(line);
+            }
             line.erase(std::remove_if(line.begin(), line.end(),
                                       [](unsigned char c) { return std::isspace(c); }),
                        line.end());
@@ -204,6 +222,12 @@ std::filesystem::path GetInputConfigFile(const std::string& game_id) {
             default_bindings_to_add.erase(output_string);
         }
         global_in.close();
+        if (swapped_hotkeys) {
+            std::ofstream rewritten(config_file, std::ios::trunc);
+            for (const auto& raw : raw_lines) {
+                rewritten << raw << "\n";
+            }
+        }
         if (legacy_capture_binding_found) {
             if (auto it = default_bindings_to_add.find("hotkey_capture_frame");
                 it != default_bindings_to_add.end()) {
@@ -996,6 +1020,13 @@ InputEvent BindingConnection::ProcessBinding() {
     }
     event.active = true;
     return event; // All keys are active
+}
+
+void ReleaseKeyboardAndMouse() {
+    pressed_keys.remove_if([](const std::pair<InputEvent, bool>& e) {
+        return e.first.input.type == InputType::KeyboardMouse;
+    });
+    ActivateOutputsFromInputs();
 }
 
 void ActivateOutputsFromInputs() {

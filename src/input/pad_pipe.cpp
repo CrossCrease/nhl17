@@ -11,6 +11,10 @@
 #include <sstream>
 #include <utility>
 
+#include <SDL3/SDL_events.h>
+#include <SDL3/SDL_keyboard.h>
+#include <SDL3/SDL_video.h>
+
 #include "common/logging/log.h"
 #include "common/thread.h"
 #include "core/libraries/pad/pad.h"
@@ -61,12 +65,82 @@ void PadPipe::Start(GameControllers* controllers) {
 #endif
 }
 
+// Keyboard and mouse events for overlays (the CrossCrease friends panel), queued like real ones
+// so they also work while the window is in the background: "key F3 1", "mouse 640 360 1 1"
+// (window coordinates; button 0 = move only, 1 left, 3 right; 1 down, 0 up), "text abc".
+std::string PushHostEvent(std::istringstream& stream, const std::string& kind) {
+    SDL_Window** windows = SDL_GetWindows(nullptr);
+    const SDL_WindowID window = windows && windows[0] ? SDL_GetWindowID(windows[0]) : 0;
+    SDL_free(windows);
+    SDL_Event event{};
+    if (kind == "text") {
+        // The event keeps a pointer to its text until it is handled: keep the last texts alive.
+        static std::array<std::string, 64> texts;
+        static std::size_t next = 0;
+        std::string& text = texts[next++ % texts.size()];
+        // The rest of the line after one separating space, so "text  " types a space.
+        std::getline(stream, text);
+        if (!text.empty() && text.front() == ' ') {
+            text.erase(0, 1);
+        }
+        if (text.empty()) {
+            return "ERR expected text <characters>";
+        }
+        event.type = SDL_EVENT_TEXT_INPUT;
+        event.text.windowID = window;
+        event.text.text = text.c_str();
+        return SDL_PushEvent(&event) ? "OK" : "ERR event queue";
+    }
+    if (kind == "key") {
+        std::string key_name;
+        int down = -1;
+        stream >> key_name >> down;
+        const SDL_Keycode key = SDL_GetKeyFromName(key_name.c_str());
+        if (key == SDLK_UNKNOWN || (down != 0 && down != 1)) {
+            return "ERR expected key <name> <0|1>";
+        }
+        event.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+        event.key.windowID = window;
+        event.key.key = key;
+        event.key.scancode = SDL_GetScancodeFromKey(key, nullptr);
+        event.key.down = down == 1;
+        return SDL_PushEvent(&event) ? "OK" : "ERR event queue";
+    }
+    float x = -1, y = -1;
+    int button = -1, down = 0;
+    stream >> x >> y >> button >> down;
+    if (x < 0 || y < 0 || button < 0 || button > 3) {
+        return "ERR expected mouse <x> <y> <0-3> <0|1>";
+    }
+    event.type = SDL_EVENT_MOUSE_MOTION;
+    event.motion.windowID = window;
+    event.motion.x = x;
+    event.motion.y = y;
+    SDL_PushEvent(&event);
+    if (button == 0) {
+        return "OK";
+    }
+    event = {};
+    event.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+    event.button.windowID = window;
+    event.button.button = static_cast<Uint8>(button);
+    event.button.down = down == 1;
+    event.button.clicks = 1;
+    event.button.x = x;
+    event.button.y = y;
+    return SDL_PushEvent(&event) ? "OK" : "ERR event queue";
+}
+
 std::string PadPipe::HandleCommand(const std::string& line) {
     std::istringstream stream(line);
     std::string name;
-    int pressed = -1;
-    stream >> name >> pressed;
+    stream >> name;
     std::ranges::transform(name, name.begin(), [](unsigned char c) { return std::tolower(c); });
+    if (name == "key" || name == "mouse" || name == "text") {
+        return PushHostEvent(stream, name);
+    }
+    int pressed = -1;
+    stream >> pressed;
     if (name == "l2axis" || name == "r2axis") {
         if (pressed < 0 || pressed > 255) {
             return "ERR expected <l2axis|r2axis> <0-255>";
