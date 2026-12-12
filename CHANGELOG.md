@@ -6,6 +6,9 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 - Developer tool: `tools/run_nhl17_server.ps1 -BaseOnly` starts the base game (1.00) against a
   test server, so online modes can be tested on 1.00, the version most players run.
+
+## 0.4.17 — Friends panel (F3): CrossCreaseNet friends, chat and challenges
+
 - Friends panel (CrossCreaseNet ef75b29, the panel NHL 27 / Faceoff 0.60.0 uses): "NHL 17 players" on top of the
   friends list opens every NHL 17 player on CrossCreaseNet (online first), each with Add.
 - Friends panel (CrossCreaseNet e97b721): Join with Discord / Sign in with Discord (in the web browser); Connect Discord under Your ID.
