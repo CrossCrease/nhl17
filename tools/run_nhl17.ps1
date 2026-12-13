@@ -72,6 +72,8 @@ if ($DataDirectory) {
 New-Item -ItemType Directory -Path $artifacts -Force | Out-Null
 $configPath = Join-Path $userPath 'config.json'
 $config = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
+# Precise readbacks, as the start program sets: Relaxed served the game stale GPU results (head streaks).
+$config.GPU.readbacks_mode = 2
 $config.GPU.readback_linear_images_enabled = $true
 $config.GPU.vblank_frequency = $FrameRate
 $config.Vulkan.vkvalidation_enabled = [bool]$Validation
