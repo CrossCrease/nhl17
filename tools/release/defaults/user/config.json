@@ -33,7 +33,7 @@
                 "rcas_attenuation":  867,
                 "rcas_enabled":  false,
                 "readback_linear_images_enabled":  true,
-                "readbacks_mode":  1,
+                "readbacks_mode":  2,
                 "userfaultfd":  false,
                 "vblank_frequency":  60,
                 "window_height":  720,
