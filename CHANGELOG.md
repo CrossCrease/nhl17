@@ -4,6 +4,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- The game window is now named `CrossCrease/<game> v.<runtime version> | <title ID> - <game title> <<game version>>`, for example `CrossCrease/nhl17 v.0.4.17 | CUSA04326 - NHL(TM) 17 <01.00>`.
+
 ## 0.4.17 — Friends panel (F3): CrossCreaseNet friends, chat and challenges
 
 - Friends panel (CrossCreaseNet ef75b29, the panel NHL 27 / Faceoff 0.60.0 uses): "NHL 17 players" on top of the
