@@ -624,7 +624,7 @@ void Emulator::Run(std::filesystem::path file, std::vector<std::string> args,
     g_window = window.get();
 
     if (auto icon = mnt->ReadFile("/app0/sce_sys/icon0.png")) {
-        window->SetIcon(*icon);
+        window->SetIcon(*icon, id);
     } else {
         window->SetIcon({});
     }
