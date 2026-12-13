@@ -4,10 +4,12 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+## 0.4.18 — Fix for streaks from players' hair and beards
+
+- Fixed dark streaks from players' hair and beards across helmets, visors and faces, seen most in replays and close-ups. The game reads GPU results back on the CPU, and the runtime served those reads from stale memory (readback mode Relaxed). NHL 17 now runs with Precise readbacks; the start program and the default config set it, so existing players get it too. Checked on 1.00: the same match streaked with Relaxed and was clean with Precise; gameplay stayed at 60 fps.
+- Fixed a race where a memory readback could write old GPU data over memory the game had just written. Readback snapshots are now written on the GPU thread, and only to pages that no other fault has served since (the same fix as NHL 20 runtime report #42; checked on NHL 17 1.00).
 - The game window is now named `CrossCrease/<game> v.<runtime version> | <title ID> - <game title> <<game version>>`, for example `CrossCrease/nhl17 v.0.4.17 | CUSA04326 - NHL™ 17 <01.00>`.
 - The taskbar shows the game's own icon instead of the shadPS4 logo.
-- Fixed a race where a memory readback could write old GPU data over memory the game had just written. Readback snapshots are now written on the GPU thread, and only to pages that no other fault has served since (the same fix as NHL 20 runtime report #42; checked on NHL 17 1.00).
-- Fixed dark streaks from players' hair and beards across helmets, visors and faces, seen most in replays and close-ups. The game reads GPU results back on the CPU, and the runtime served those reads from stale memory (readback mode Relaxed). NHL 17 now runs with Precise readbacks; the start program and the default config set it, so existing players get it too. Checked on 1.00: the same match streaked with Relaxed and was clean with Precise; gameplay stayed at 60 fps.
 
 ## 0.4.17 — Friends panel (F3): CrossCreaseNet friends, chat and challenges
 
