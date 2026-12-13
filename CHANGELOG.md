@@ -4,7 +4,7 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
-- The game window is now named `CrossCrease/<game> v.<runtime version> | <title ID> - <game title> <<game version>>`, for example `CrossCrease/nhl17 v.0.4.17 | CUSA04326 - NHL(TM) 17 <01.00>`.
+- The game window is now named `CrossCrease/<game> v.<runtime version> | <title ID> - <game title> <<game version>>`, for example `CrossCrease/nhl17 v.0.4.17 | CUSA04326 - NHL™ 17 <01.00>`.
 - The taskbar shows the game's own icon instead of the shadPS4 logo.
 
 ## 0.4.17 — Friends panel (F3): CrossCreaseNet friends, chat and challenges

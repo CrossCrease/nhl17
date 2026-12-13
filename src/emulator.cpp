@@ -591,18 +591,6 @@ void Emulator::Run(std::filesystem::path file, std::vector<std::string> args,
 
     // CrossCrease window title (workspace rule):
     // CrossCrease/<game id> v.<runtime version> | <title ID> - <game title> <<game version>>
-    std::string shown_title;
-    for (size_t i = 0; i < title.size();) {
-        if (title.compare(i, 3, "\xE2\x84\xA2") == 0) {
-            shown_title += "(TM)";
-            i += 3;
-        } else if (title.compare(i, 2, "\xC2\xAE") == 0) {
-            shown_title += "(R)";
-            i += 2;
-        } else {
-            shown_title += title[i++];
-        }
-    }
     // Runtime version = the release tag from git describe (v0.4.17-0-gHASH -> 0.4.17).
     std::string runtime_version(Common::g_scm_desc);
     if (!runtime_version.empty() && runtime_version[0] == 'v') {
@@ -616,7 +604,7 @@ void Emulator::Run(std::filesystem::path file, std::vector<std::string> args,
         runtime_version = "dev";
     }
     const std::string window_title = fmt::format("CrossCrease/nhl17 v.{} | {} - {} <{}>",
-                                                 runtime_version, id, shown_title, app_version);
+                                                 runtime_version, id, title, app_version);
     window = std::make_unique<Frontend::WindowSDL>(EmulatorSettings.GetWindowWidth(),
                                                    EmulatorSettings.GetWindowHeight(), controllers,
                                                    window_title);
