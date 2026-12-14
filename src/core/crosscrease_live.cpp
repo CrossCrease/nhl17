@@ -9,6 +9,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
@@ -144,6 +145,7 @@ std::atomic<bool> g_started{false};
 std::atomic<u32> g_match{0};
 std::atomic<bool> g_intermission{false};
 std::atomic<int> g_goalie_pulled{0}; // bit 0 home, bit 1 away
+std::atomic<int> g_short_handed{0};  // bit 0 home, bit 1 away: the other team is on a power play
 std::atomic<int> g_home_defends{0};  // +1: home defends the +z end, -1: the -z end, 0: not known
 std::atomic<bool> g_score_known{false}; // goals come from the score
 std::atomic<int> g_answer{0}; // last reply: 0 none yet, 1 live, 2 not live, 3 busy, 4 refused
@@ -192,13 +194,40 @@ bool ReadSample(u64 base, const Layout& l, Sample* sample) {
 
 // Active players (goalies included) as [x, z, ...] in decimetres per team, plus each team's mean Z
 // in metres of its skaters (goalies left out).
-bool ReadPlayers(u64 base, const Layout& l, Json* home, Json* away, float* home_z, float* away_z,
-                 int* home_n, int* away_n) {
+// Online, a player sent to the penalty box does not go there in the slots: his slot stays active,
+// frozen to the decimetre where he was when the penalty was called, until the power play ends (then
+// it jumps to the bench door and skates on). Offline he stands in the box (x about -14.2, left out as
+// not Plausible). So while a team is short-handed, its skater who has stood still the longest is taken
+// to be in the box, if he has not moved at all for a second of running clock, or for 3 s while a
+// teammate is moving. At most one per team (a 5 on 3 still shows one frozen player).
+// (Checked on 1.00: online match 2026-12-14, ANA minor, slot frozen at (-4.4, -5.4) for the whole
+// power play.) When everybody stands still (faceoff line-up, pause, replay) nobody is left out.
+struct SlotStill {
+    int x = INT32_MIN, z = INT32_MIN;
+    s32 ticks = -1; // clock when the position last changed
+    std::chrono::steady_clock::time_point since{};
+};
+constexpr s32 BOX_STILL_TICKS = 30;              // 1 s of game clock
+constexpr auto BOX_STILL_TIME = std::chrono::seconds(3);
+constexpr auto TEAMMATE_MOVING = std::chrono::seconds(1);
+
+bool ReadPlayers(u64 base, const Layout& l, s32 ticks, Json* home, Json* away, float* home_z,
+                 float* away_z, int* home_n, int* away_n) {
+    static SlotStill still[SLOT_COUNT];
     *home = Json::array();
     *away = Json::array();
     float sum[2]{};
     int count[2]{}, players[2]{};
     const int pulled = g_goalie_pulled.load();
+    const int short_handed = g_short_handed.load();
+    const auto now = std::chrono::steady_clock::now();
+    struct Seen {
+        int slot, team;
+        float pos[3];
+    };
+    Seen seen[SLOT_COUNT];
+    int seen_n = 0;
+    bool moving[2]{};
     for (int slot = 0; slot < SLOT_COUNT; slot++) {
         const u64 at = base + l.slots + slot * SLOT_SIZE;
         s32 head[2]{};
@@ -207,16 +236,44 @@ bool ReadPlayers(u64 base, const Layout& l, Json* home, Json* away, float* home_
             return false;
         }
         if (head[0] != 1 || (head[1] != 0 && head[1] != 1) || !Plausible(pos[0], pos[2])) {
+            still[slot] = SlotStill{};
             continue;
         }
         const int team = head[1];
-        if (players[team] >= 7) {
+        SlotStill& st = still[slot];
+        const int dx = Decimetres(pos[0]), dz = Decimetres(pos[2]);
+        if (dx != st.x || dz != st.z || ticks > st.ticks + 30) { // moved, or a new period / game
+            st.x = dx;
+            st.z = dz;
+            st.ticks = ticks;
+            st.since = now;
+        }
+        if (slot % 7 != 0 && now - st.since < TEAMMATE_MOVING) {
+            moving[team] = true;
+        }
+        seen[seen_n++] = Seen{slot, team, {pos[0], pos[1], pos[2]}};
+    }
+    int boxed[2]{-1, -1};
+    for (int i = 0; i < seen_n; i++) {
+        const int slot = seen[i].slot, team = seen[i].team;
+        const SlotStill& st = still[slot];
+        if (!(short_handed & (1 << team)) || slot % 7 == 0 ||
+            !(st.ticks - ticks >= BOX_STILL_TICKS || (moving[team] && now - st.since >= BOX_STILL_TIME))) {
+            continue;
+        }
+        if (boxed[team] < 0 || st.since < still[boxed[team]].since) {
+            boxed[team] = slot;
+        }
+    }
+    for (int i = 0; i < seen_n; i++) {
+        const int slot = seen[i].slot, team = seen[i].team;
+        const float* pos = seen[i].pos;
+        if (players[team] >= 7 || slot == boxed[team]) {
             continue;
         }
         // A pulled goalie's slot keeps following him to the bench: leave him out meanwhile. The last
         // slot of a team is the extra attacker who comes on for him; it stays active, frozen where
         // he left the ice, after the goalie is back, so it counts only while the goalie is pulled.
-        // (A player in the penalty box stands behind the boards, x about -14.2: not Plausible.)
         const bool goalie_pulled = (pulled & (1 << team)) != 0;
         if ((slot % 7 == 0 && goalie_pulled) || (slot % 7 == 6 && !goalie_pulled)) {
             continue;
@@ -277,7 +334,7 @@ void SampleLoop(u64 base, const Layout* layout, Clock::time_point start) {
         float home_z = 0, away_z = 0;
         int home_n = 0, away_n = 0;
         const bool ok = ReadSample(base, l, &sample) &&
-                        ReadPlayers(base, l, &home, &away, &home_z, &away_z, &home_n, &away_n) &&
+                        ReadPlayers(base, l, sample.ticks, &home, &away, &home_z, &away_z, &home_n, &away_n) &&
                         home.size() >= 6 && away.size() >= 6; // a match: three players a side
         if (!ok) {
             if (in_match) {
@@ -523,6 +580,7 @@ void StatsLoop(u64 base, const Layout* layout, Clock::time_point start) {
             last = Json();
             g_intermission.store(false);
             g_goalie_pulled.store(0);
+            g_short_handed.store(0);
             g_home_defends.store(0);
             g_score_known.store(false);
             continue;
@@ -569,6 +627,12 @@ void StatsLoop(u64 base, const Layout* layout, Clock::time_point start) {
             values.erase("goaliePulled");
         }
         g_goalie_pulled.store(pulled);
+        int short_handed = 0;
+        if (values.contains("powerPlay")) { // sent as well
+            const Json& v = values["powerPlay"];
+            short_handed = (v[1].get<s32>() != 0 ? 1 : 0) | (v[0].get<s32>() != 0 ? 2 : 0);
+        }
+        g_short_handed.store(short_handed);
         int defends = 0;
         if (values.contains("attacksUp")) {
             const Json& v = values["attacksUp"];
