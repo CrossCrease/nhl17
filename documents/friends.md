@@ -66,3 +66,30 @@ Not covered: playing that match to the end, presence ("where" in the game: NHL 1
 friends show "Online"), 1.08, and creating the ID through the launcher's own window (the test wrote
 the same file format the launcher writes). Cosmetic: the challenge line reads "Online Versus · Online
 Versus" (game mode label next to the mode name).
+
+## Verified (2026-12-15, base game 1.00, panel 0.2.0 + f758d34)
+
+Build of `main` with the panel at f758d34 (CrossCreaseNet 0.2.0 plus the account-page fix), copied
+into `artifacts/player3-runtime` and `player4-runtime` (originals put back afterwards). Two 1.00
+clients started with `artifacts/probe-tools/eashl-nav/base-client.ps1 -Player 3|4 -Server
+127.0.0.17 -LocalIp 127.0.0.23|.24` (plain sign-in on 31313, own loopback addresses), against a local
+server17 (`main` code) and a local CrossCrease ID service (`CROSSCREASE_ID_URL`,
+`CROSSCREASE_ID_FILE` pointing at test ID files). The saved profiles were from 1.08, so the game
+showed "Title update is required to load your profile"; Continue Without Saving is enough for the
+panel. The server forwards every panel op to the ID service unchanged, so no server change was needed.
+
+- Chat with a player who is not a friend: A opened "NHL 17 players", clicked B and sent a message; B
+  saw it under Messages with the unread badge.
+- B unticked "Players who are not my friends can message me" (the click that closed NHL 20 before
+  f758d34): no crash, the note changes to "Only friends, and players you wrote to first ...".
+- B pressed "Make a sign-in code": the code is shown, no crash.
+- Look for a match: NHL 17 has one mode, so the button posts at once ("You are looking for a match ·
+  Online Versus · 30 min left"). A saw the post with Play; Play showed "You asked ... to play" on A
+  and "... wants to play · Answered your post" with Accept / Decline on B. Decline used; Accept
+  (walking into Online Versus) was not repeated here.
+
+What did not work first: `run_nhl17_online.ps1` with all clients on 127.0.0.1 failed with
+"Network connection issue": the redirector TLS handshake from 127.0.0.1 ended in an EOF and a
+second try dropped the sign-in. With `SHADPS4_LOCAL_IP` set to each client's own loopback address
+(as `base-client.ps1` does) both signed in. Not covered: 1.08, a match started from a post.
+
