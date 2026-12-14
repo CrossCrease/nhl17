@@ -388,17 +388,26 @@ bool ParsePresentTiming(std::string_view name, PresentTiming& timing) {
 }
 
 // How long after the vblank a frame is presented in Paced timing: just after the time by which
-// 95 % of recent frames were ready, so frames reach the screen at an even rhythm.
-std::chrono::nanoseconds VideoOutDriver::PacedPresentOffset() const {
-    if (ready_offset_count < 30) {
+// the host GPU had finished drawing 95 % of recent frames, so frames reach the screen at an even
+// rhythm. GPU-done times are used, not the flip's ready time: the guest's EOP arrives once the
+// frame is recorded, and the host GPU may still draw it for several milliseconds (NHL 20).
+std::chrono::nanoseconds VideoOutDriver::OffsetWindow::Percentile(size_t percent) const {
+    if (count == 0) {
         return std::chrono::nanoseconds::zero();
     }
     std::array<std::chrono::nanoseconds, 120> sorted{};
-    std::copy_n(ready_offsets.begin(), ready_offset_count, sorted.begin());
-    const auto end = sorted.begin() + ready_offset_count;
-    const auto p95 = sorted.begin() + (ready_offset_count * 95) / 100;
-    std::nth_element(sorted.begin(), p95, end);
-    return *p95 + std::chrono::microseconds(500);
+    std::copy_n(values.begin(), count, sorted.begin());
+    const auto end = sorted.begin() + count;
+    const auto nth = sorted.begin() + std::min(count - 1, (count * percent) / 100);
+    std::nth_element(sorted.begin(), nth, end);
+    return *nth;
+}
+
+std::chrono::nanoseconds VideoOutDriver::PacedPresentOffset() const {
+    if (drawn_offsets.count < 30) {
+        return std::chrono::nanoseconds::zero();
+    }
+    return drawn_offsets.Percentile(95) + std::chrono::microseconds(500);
 }
 
 // Presents flipped frames before the vblank that completes their flip (Ready and Paced timing).
@@ -419,15 +428,23 @@ void VideoOutDriver::PresentReadyFrames(PresentTiming timing) {
         if (request == nullptr) {
             return;
         }
-        const bool ready_this_interval = request->ready_time >= last_vblank;
-        if (timing == PresentTiming::Paced && ready_this_interval &&
-            std::chrono::steady_clock::now() < last_vblank + PacedPresentOffset()) {
-            return;
-        }
-        if (ready_this_interval) {
-            ready_offsets[ready_offset_next] = request->ready_time - last_vblank;
-            ready_offset_next = (ready_offset_next + 1) % ready_offsets.size();
-            ready_offset_count = std::min(ready_offset_count + 1, ready_offsets.size());
+        if (timing == PresentTiming::Paced) {
+            const auto now = std::chrono::steady_clock::now();
+            if (request->drawn_time == std::chrono::steady_clock::time_point{}) {
+                if (!presenter->IsFrameDrawn(request->frame)) {
+                    return;
+                }
+                request->drawn_time = now;
+                if (request->drawn_time >= last_vblank) {
+                    drawn_offsets.Add(request->drawn_time - last_vblank);
+                }
+                if (request->ready_time >= last_vblank) {
+                    handover_offsets.Add(request->ready_time - last_vblank);
+                }
+            }
+            if (request->drawn_time >= last_vblank && now < last_vblank + PacedPresentOffset()) {
+                return;
+            }
         }
         presenter->SetHDR(request->port->is_hdr);
         presenter->Present(request->frame);
@@ -495,9 +512,17 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
         last_vblank = std::chrono::steady_clock::now();
         if (Common::InputLatency::Enabled() && ++ticks_since_timing_log >= 300) {
             ticks_since_timing_log = 0;
-            LOG_INFO(Lib_VideoOut, "Present timing {}: paced offset {:.2f} ms after the vblank",
-                     PresentTimingName(timing),
-                     std::chrono::duration<double, std::milli>(PacedPresentOffset()).count());
+            const auto ms = [](std::chrono::nanoseconds value) {
+                return std::chrono::duration<double, std::milli>(value).count();
+            };
+            LOG_INFO(Lib_VideoOut,
+                     "Present timing {}: paced offset {:.2f} ms after the vblank; frames handed "
+                     "over p50/p90/p95 {:.2f}/{:.2f}/{:.2f} ms, drawn p50/p90/p95 "
+                     "{:.2f}/{:.2f}/{:.2f} ms",
+                     PresentTimingName(timing), ms(PacedPresentOffset()),
+                     ms(handover_offsets.Percentile(50)), ms(handover_offsets.Percentile(90)),
+                     ms(handover_offsets.Percentile(95)), ms(drawn_offsets.Percentile(50)),
+                     ms(drawn_offsets.Percentile(90)), ms(drawn_offsets.Percentile(95)));
         }
         if (log_frame_stats) {
             worst_wakeup_ms =

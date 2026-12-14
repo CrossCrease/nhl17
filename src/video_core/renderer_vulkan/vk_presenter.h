@@ -77,6 +77,16 @@ public:
         return last_present_id;
     }
 
+    // Whether the host GPU has finished drawing the frame (its ready tick was reached).
+    bool IsFrameDrawn(const Frame* frame) const {
+        if (frame == nullptr || !frame->ready_semaphore) {
+            return true;
+        }
+        const auto [result, value] =
+            instance.GetDevice().getSemaphoreCounterValue(frame->ready_semaphore);
+        return result != vk::Result::eSuccess || value >= frame->ready_tick;
+    }
+
     bool IsHDRSupported() const {
         return swapchain.HasHDR();
     }
