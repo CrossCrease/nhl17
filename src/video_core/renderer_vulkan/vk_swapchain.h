@@ -3,7 +3,9 @@
 
 #pragma once
 
+#include <deque>
 #include <mutex>
+#include <thread>
 #include <vector>
 #include "common/types.h"
 #include "video_core/renderer_vulkan/vk_common.h"
@@ -62,6 +64,11 @@ public:
         return height;
     }
 
+    /// Present id of the last successful Present(), 0 when present wait is not in use.
+    u64 GetLastPresentId() const {
+        return last_present_id;
+    }
+
     u32 GetImageCount() const {
         return image_count;
     }
@@ -111,6 +118,9 @@ private:
     /// Creates the image acquired and present ready semaphores
     void RefreshSemaphores();
 
+    /// Reports presents as on screen to the input latency probe.
+    void PresentWaitThread(std::stop_token token);
+
 private:
     const Instance& instance;
     const Frontend::WindowSDL& window;
@@ -134,6 +144,11 @@ private:
     bool needs_recreation = true;
     bool needs_hdr = false;    // The game requested HDR swapchain
     bool supports_hdr = false; // SC supports HDR output
+    std::mutex present_wait_mutex;
+    std::deque<u64> pending_present_ids;
+    u64 next_present_id = 0;
+    u64 last_present_id = 0;
+    std::jthread present_wait_thread;
 };
 
 } // namespace Vulkan

@@ -284,9 +284,13 @@ AccurateTimer::AccurateTimer(std::chrono::nanoseconds target_interval)
     : target_interval(target_interval) {}
 
 void AccurateTimer::Start() {
+    Start([](std::chrono::nanoseconds wait) { AccurateSleep(wait, nullptr, false); });
+}
+
+void AccurateTimer::Start(const std::function<void(std::chrono::nanoseconds)>& wait) {
     const auto begin_sleep = std::chrono::high_resolution_clock::now();
     if (total_wait.count() > 0) {
-        AccurateSleep(total_wait, nullptr, false);
+        wait(total_wait);
     }
     start_time = std::chrono::high_resolution_clock::now();
     total_wait -= std::chrono::duration_cast<std::chrono::nanoseconds>(start_time - begin_sleep);

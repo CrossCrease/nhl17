@@ -41,6 +41,15 @@ public:
         return m_storage[m_begin];
     }
 
+    // The newest entry; the queue must not be empty.
+    T& Back() {
+        return m_storage[(m_begin + m_size - 1) % m_storage.size()];
+    }
+
+    u64 Size() const {
+        return m_size;
+    }
+
     void Clear() {
         m_begin = 0;
         m_size = 0;
