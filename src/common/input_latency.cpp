@@ -58,6 +58,10 @@ struct PadReadStats {
     u64 returned = 0;
     int max_left = 0;
     u64 window_start = 0;
+    u64 age_sum_us = 0; // age of the newest state each read returned
+    u64 age_max_us = 0;
+    u64 queued = 0;   // states added to a pad queue
+    u64 replaced = 0; // changes that replaced the newest queued state
 };
 
 // Spacing of game frames as they were presented and as they reached the screen.
@@ -218,7 +222,7 @@ u32 OnInput(const char* what, u64 event_delay_ns) {
     return it->seq;
 }
 
-void OnPadRead(u32 newest_seq, int requested, int returned, int left_in_queue) {
+void OnPadRead(u32 newest_seq, int requested, int returned, int left_in_queue, u64 newest_age_us) {
     if (!Enabled()) {
         return;
     }
@@ -233,14 +237,19 @@ void OnPadRead(u32 newest_seq, int requested, int returned, int left_in_queue) {
     pad.requested += requested;
     pad.returned += returned;
     pad.max_left = std::max(pad.max_left, left_in_queue);
+    pad.age_sum_us += newest_age_us;
+    pad.age_max_us = std::max(pad.age_max_us, newest_age_us);
     if (now - pad.window_start >= 5'000'000'000ULL) {
         const u64 reads = pad.single_reads + pad.multi_reads;
         LOG_INFO(Debug,
                  "Pad reads in 5 s: single {} multi {} avg requested {:.1f} avg returned {:.1f} "
-                 "most left in queue {}",
+                 "most left in queue {}; states queued {} replaced {}; newest state age avg "
+                 "{:.1f} ms max {:.1f} ms",
                  pad.single_reads, pad.multi_reads,
                  reads ? static_cast<double>(pad.requested) / reads : 0.0,
-                 reads ? static_cast<double>(pad.returned) / reads : 0.0, pad.max_left);
+                 reads ? static_cast<double>(pad.returned) / reads : 0.0, pad.max_left,
+                 pad.queued, pad.replaced,
+                 reads ? pad.age_sum_us / 1000.0 / reads : 0.0, pad.age_max_us / 1000.0);
         pad = PadReadStats{.window_start = now};
     }
     if (newest_seq == 0) {
@@ -251,6 +260,15 @@ void OnPadRead(u32 newest_seq, int requested, int returned, int left_in_queue) {
             probe.t_read = now;
         }
     }
+}
+
+void OnStateQueued(bool replaced) {
+    if (!Enabled()) {
+        return;
+    }
+    auto& s = GetState();
+    std::scoped_lock lock{s.mutex};
+    (replaced ? s.pad.replaced : s.pad.queued)++;
 }
 
 void OnGuestFlip() {

@@ -2,7 +2,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
+#include <cstdlib>
+#include <string_view>
 #include <cstring>
 #include <mutex>
 #include <unordered_set>
@@ -23,6 +27,15 @@ namespace Input {
 using Libraries::Pad::OrbisPadButtonDataOffset;
 
 namespace {
+
+std::atomic<PadQueueMode> pad_queue_mode = [] {
+    const char* env = std::getenv("SHADPS4_PAD_QUEUE");
+    return env && std::string_view{env} == "flood" ? PadQueueMode::Flood : PadQueueMode::Coalesce;
+}();
+
+// A PS4 pad reports every 4 ms; a little less, so the 4 ms poll timer still queues a state
+// on every tick despite its jitter.
+constexpr u64 PadReportPeriodNs = 3'500'000;
 
 void CalculateOrientation(const Libraries::Pad::OrbisFVector3& angular_velocity, float delta_time,
                           const Libraries::Pad::OrbisFQuaternion& last_orientation,
@@ -74,8 +87,11 @@ int GameController::ReadStates(State* states, int states_num) {
         for (int i = 0; i < read_count; ++i) {
             newest_seq = std::max(newest_seq, states[i].latency_seq);
         }
+        const u64 now_us = Libraries::Kernel::sceKernelGetProcessTime();
+        const u64 newest_time = states[read_count - 1].time;
         Common::InputLatency::OnPadRead(newest_seq, states_num, read_count,
-                                        static_cast<int>(m_states_queue.Size()));
+                                        static_cast<int>(m_states_queue.Size()),
+                                        now_us > newest_time ? now_us - newest_time : 0);
     }
     return read_count;
 }
@@ -228,6 +244,15 @@ void GameController::UpdateOrientationLocked(u64 timestamp) {
     m_last_orientation_update = timestamp;
 }
 
+void SetPadQueueMode(PadQueueMode mode) {
+    pad_queue_mode = mode;
+    LOG_INFO(Input, "Pad queue: {}", mode == PadQueueMode::Flood ? "flood" : "coalesce");
+}
+
+PadQueueMode GetPadQueueMode() {
+    return pad_queue_mode;
+}
+
 void GameController::PushStateLocked(u64 timestamp) {
     if (timestamp == 0) {
         timestamp = Libraries::Kernel::sceKernelGetProcessTime();
@@ -239,7 +264,30 @@ void GameController::PushStateLocked(u64 timestamp) {
     m_state.time = timestamp;
     m_state.touch_time_since_held_down =
         m_touch_down_timestamp == 0 ? 0 : timestamp - m_touch_down_timestamp;
+
+    // A real stick sends a change per axis on every report (and triggers two), far more than
+    // the game takes: NHL 17/20 read at most 16 states 30 times a second. Queuing every change
+    // kept the 64-state queue full, and as the game reads the oldest states first, it saw the
+    // stick up to ~64 changes late. Queue at most one state per pad report period instead; a
+    // sooner change replaces the newest queued state, unless it changes a button or touch, so
+    // no press or release is lost.
+    const u64 now_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                           std::chrono::steady_clock::now().time_since_epoch())
+                           .count();
+    if (pad_queue_mode == PadQueueMode::Coalesce && m_states_queue.Size() > 0 &&
+        now_ns - m_last_queued_ns < PadReportPeriodNs) {
+        State& newest = m_states_queue.Back();
+        if (newest.buttonsState == m_state.buttonsState &&
+            newest.touchpad[0].state == m_state.touchpad[0].state &&
+            newest.touchpad[1].state == m_state.touchpad[1].state) {
+            newest = m_state;
+            Common::InputLatency::OnStateQueued(true);
+            return;
+        }
+    }
+    m_last_queued_ns = now_ns;
     m_states_queue.Push(m_state);
+    Common::InputLatency::OnStateQueued(false);
 }
 
 void GameController::SetLightBarRGB(u8 const r, u8 const g, u8 const b) {

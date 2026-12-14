@@ -26,8 +26,12 @@ bool Enabled();
 /// `event_delay_ns` is how long the change waited in the SDL event queue, when known.
 u32 OnInput(const char* what, u64 event_delay_ns = 0);
 
+/// A pad state was queued for the game (`replaced`: it replaced the newest queued state).
+void OnStateQueued(bool replaced);
+
 /// The game read pad states; `newest_seq` is the newest input sequence among them.
-void OnPadRead(u32 newest_seq, int requested, int returned, int left_in_queue);
+/// `newest_age_us` is how old the newest returned state was (its change to this read).
+void OnPadRead(u32 newest_seq, int requested, int returned, int left_in_queue, u64 newest_age_us);
 
 /// The game submitted a frame for display (CPU side). Call in submission order.
 void OnGuestFlip();

@@ -127,10 +127,19 @@ private:
     std::optional<Colour> override_colour{};
 
     State m_state;
+    u64 m_last_queued_ns = 0; // host time the newest queued state was added (not replaced)
 
     std::mutex m_state_mutex;
     RingBufferQueue<State> m_states_queue;
 };
+
+// How pad changes are queued for scePadRead. Coalesce (default): at most one new state per
+// 4 ms, like a PS4 pad's 250 Hz reports; a change sooner replaces the newest queued state unless
+// it changes a button. Flood: one state per change (upstream), which fills the 64-state queue
+// when a real stick moves, so the game reads states up to ~64 changes old.
+enum class PadQueueMode { Coalesce, Flood };
+void SetPadQueueMode(PadQueueMode mode);
+PadQueueMode GetPadQueueMode();
 
 class GameControllers {
     std::array<GameController*, 5> controllers;

@@ -6,19 +6,23 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <sstream>
+#include <thread>
 #include <utility>
 
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_keyboard.h>
+#include <SDL3/SDL_timer.h>
 #include <SDL3/SDL_video.h>
 
 #include "common/logging/log.h"
 #include "common/thread.h"
 #include "core/libraries/pad/pad.h"
 #include "core/libraries/videoout/driver.h"
+#include "core/user_settings.h"
 #include "input/controller.h"
 
 #ifdef _WIN32
@@ -49,6 +53,91 @@ constexpr std::array<std::pair<std::string_view, OrbisPadButtonDataOffset>, 16> 
     {"options", OrbisPadButtonDataOffset::Options},
     {"touchpad", OrbisPadButtonDataOffset::TouchPad},
 }};
+
+constexpr std::array<std::pair<std::string_view, SDL_GamepadButton>, 4> SdlButtons{{
+    {"cross", SDL_GAMEPAD_BUTTON_SOUTH},
+    {"circle", SDL_GAMEPAD_BUTTON_EAST},
+    {"square", SDL_GAMEPAD_BUTTON_WEST},
+    {"triangle", SDL_GAMEPAD_BUTTON_NORTH},
+}};
+
+constexpr std::array<std::pair<std::string_view, SDL_GamepadAxis>, 4> SdlAxes{{
+    {"leftx", SDL_GAMEPAD_AXIS_LEFTX},
+    {"lefty", SDL_GAMEPAD_AXIS_LEFTY},
+    {"rightx", SDL_GAMEPAD_AXIS_RIGHTX},
+    {"righty", SDL_GAMEPAD_AXIS_RIGHTY},
+}};
+
+// Gamepad events as a real pad's would arrive from SDL, for latency tests of the SDL path:
+// "sdlbutton cross 1", and "sdlstick leftx 30000 400 250": the stick held at 30000 for 400 ms,
+// sending, like a moving stick, a change of that axis and of the other axis of the stick on
+// every report at 250 Hz (swinging through an arc, as when steering), then centred. An arc of 0
+// ("sdlstick rightx 30000 300 250 0") is a straight flick, as in a deke.
+std::string PushGamepadEvent(GameController* controller, std::istringstream& stream,
+                             const std::string& kind) {
+    if (!controller->m_sdl_gamepad) {
+        return "ERR no SDL gamepad on this controller";
+    }
+    const SDL_JoystickID id = SDL_GetGamepadID(controller->m_sdl_gamepad);
+    std::string target;
+    stream >> target;
+    if (kind == "sdlbutton") {
+        int down = -1;
+        stream >> down;
+        const auto button = std::ranges::find(SdlButtons, target, &decltype(SdlButtons)::value_type::first);
+        if (button == SdlButtons.end() || (down != 0 && down != 1)) {
+            return "ERR expected sdlbutton <cross|circle|square|triangle> <0|1>";
+        }
+        SDL_Event event{};
+        event.type = down ? SDL_EVENT_GAMEPAD_BUTTON_DOWN : SDL_EVENT_GAMEPAD_BUTTON_UP;
+        event.gbutton.timestamp = SDL_GetTicksNS();
+        event.gbutton.which = id;
+        event.gbutton.button = static_cast<Uint8>(button->second);
+        event.gbutton.down = down == 1;
+        return SDL_PushEvent(&event) ? "OK" : "ERR event queue";
+    }
+    int value = 0, duration_ms = 0, rate_hz = 250;
+    double arc = 0.5;
+    stream >> value >> duration_ms >> rate_hz >> arc;
+    const auto axis = std::ranges::find(SdlAxes, target, &decltype(SdlAxes)::value_type::first);
+    if (axis == SdlAxes.end() || value < -32768 || value > 32767 || duration_ms <= 0 ||
+        rate_hz <= 0 || rate_hz > 2000) {
+        return "ERR expected sdlstick <leftx|lefty|rightx|righty> <value> <ms> [hz] [arc rad]";
+    }
+    const SDL_GamepadAxis main_axis = axis->second;
+    const SDL_GamepadAxis other_axis = static_cast<SDL_GamepadAxis>(
+        (main_axis == SDL_GAMEPAD_AXIS_LEFTX || main_axis == SDL_GAMEPAD_AXIS_RIGHTX)
+            ? main_axis + 1
+            : main_axis - 1);
+    std::thread([id, main_axis, other_axis, value, duration_ms, rate_hz, arc] {
+        const auto push = [id](SDL_GamepadAxis a, int v) {
+            SDL_Event event{};
+            event.type = SDL_EVENT_GAMEPAD_AXIS_MOTION;
+            event.gaxis.timestamp = SDL_GetTicksNS();
+            event.gaxis.which = id;
+            event.gaxis.axis = static_cast<Uint8>(a);
+            event.gaxis.value = static_cast<Sint16>(std::clamp(v, -32768, 32767));
+            SDL_PushEvent(&event);
+        };
+        const auto period = std::chrono::nanoseconds(1'000'000'000 / rate_hz);
+        const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(duration_ms);
+        auto next = std::chrono::steady_clock::now();
+        const auto start = std::chrono::steady_clock::now();
+        while (std::chrono::steady_clock::now() < end) {
+            // Steering: the stick swings through an arc of +-0.5 rad twice a second, so both
+            // of its axes change on every report, as when a player turns a skater.
+            const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+            const double angle = arc * std::sin(2.0 * 3.14159265358979 * 2.0 * t);
+            push(main_axis, static_cast<int>(value * std::cos(angle)));
+            push(other_axis, static_cast<int>(value * std::sin(angle)));
+            next += period;
+            Common::AccurateSleep(next - std::chrono::steady_clock::now(), nullptr, false);
+        }
+        push(main_axis, 0);
+        push(other_axis, 0);
+    }).detach();
+    return "OK";
+}
 
 } // namespace
 
@@ -140,6 +229,42 @@ std::string PadPipe::HandleCommand(const std::string& line) {
     if (name == "key" || name == "mouse" || name == "text") {
         return PushHostEvent(stream, name);
     }
+    if (name == "padqueue") {
+        std::string mode;
+        stream >> mode;
+        if (mode != "flood" && mode != "coalesce") {
+            return "ERR expected padqueue <flood|coalesce>";
+        }
+        SetPadQueueMode(mode == "flood" ? PadQueueMode::Flood : PadQueueMode::Coalesce);
+        return "OK";
+    }
+    // "pad2 <command>" sends the command to player 2's controller (pads 1-4); "pad2 connect"
+    // plugs that controller in without a real pad, for local multiplayer tests.
+    int pad_index = 0;
+    if (name.size() == 4 && name.starts_with("pad") && name[3] >= '1' && name[3] <= '4') {
+        pad_index = name[3] - '1';
+        stream >> name;
+        std::ranges::transform(name, name.begin(), [](unsigned char c) { return std::tolower(c); });
+    }
+    auto* target = (*m_controllers)[pad_index];
+    if (name == "connect") {
+        if (target->user_id != Libraries::UserService::ORBIS_USER_SERVICE_USER_ID_INVALID &&
+            target->user_id != -1) {
+            return "OK already connected";
+        }
+        auto* user = UserManagement.GetUserByPlayerIndex(pad_index + 1);
+        if (!user) {
+            return "ERR no user for that player in users.json";
+        }
+        target->user_id = user->user_id;
+        UserManagement.LoginUser(user, pad_index + 1);
+        target->ConnectController(nullptr);
+        LOG_INFO(Input, "Pad pipe connected player {} ({})", pad_index + 1, user->user_name);
+        return "OK";
+    }
+    if (name == "sdlbutton" || name == "sdlstick") {
+        return PushGamepadEvent(target, stream, name);
+    }
     if (name == "present") {
         std::string timing_name;
         stream >> timing_name;
@@ -156,12 +281,12 @@ std::string PadPipe::HandleCommand(const std::string& line) {
         if (pressed < 0 || pressed > 255) {
             return "ERR expected <l2axis|r2axis> <0-255>";
         }
-        (*m_controllers)[0]->Axis(name == "l2axis" ? Axis::TriggerLeft : Axis::TriggerRight,
+        target->Axis(name == "l2axis" ? Axis::TriggerLeft : Axis::TriggerRight,
                                   pressed, false);
         return "OK";
     }
     if ((name == "l2button" || name == "r2button") && (pressed == 0 || pressed == 1)) {
-        (*m_controllers)[0]->Button(name == "l2button" ? OrbisPadButtonDataOffset::L2
+        target->Button(name == "l2button" ? OrbisPadButtonDataOffset::L2
                                                        : OrbisPadButtonDataOffset::R2,
                                     pressed == 1);
         return "OK";
@@ -176,7 +301,7 @@ std::string PadPipe::HandleCommand(const std::string& line) {
         if (button == PadButtons.end()) {
             return "ERR expected <button> <0|1>";
         }
-        auto* controller = (*m_controllers)[0];
+        auto* controller = target;
         if (button->second == OrbisPadButtonDataOffset::L2) {
             controller->Axis(Axis::TriggerLeft, pressed ? 255 : 0, false);
         } else if (button->second == OrbisPadButtonDataOffset::R2) {
@@ -184,6 +309,9 @@ std::string PadPipe::HandleCommand(const std::string& line) {
         }
         controller->Button(button->second, pressed == 1);
         mask = static_cast<u32>(button->second);
+    }
+    if (pad_index != 0) {
+        return "OK";
     }
     if (pressed == 1) {
         m_buttons.fetch_or(mask, std::memory_order_relaxed);
