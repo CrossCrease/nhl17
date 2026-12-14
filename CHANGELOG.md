@@ -4,6 +4,9 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- **Less input lag.** A finished frame is now shown as soon as it is ready instead of waiting for the next emulated vblank; the game still sees the flip at the vblank, so its timing is unchanged. Measured on NHL 17 1.00 (pad pipe, RTX 5090, 240 Hz): the runtime's part between the game handing over a frame and the frame being on screen went from about 18 ms to 9 ms in matches (60 fps) and from 34 ms to 8 ms in menus (30 fps); frames stay evenly spaced (16.67 ms, stddev 0.6 ms). `SHADPS4_PRESENT_AT_VBLANK=1` restores the old behaviour.
+- Input latency probe for developers: `SHADPS4_LOG_INPUT_LATENCY=1` logs, for every pad press, how long each stage took (pad to game read, game read to frame, frame to GPU ready, ready to presented, presented to on screen via Vulkan present wait), a median/p90 summary every 16 presses, how the game reads the pad, and frame pacing.
+
 ## 0.4.18 — Fix for streaks from players' hair and beards
 
 - Fixed dark streaks from players' hair and beards across helmets, visors and faces, seen most in replays and close-ups. The game reads GPU results back on the CPU, and the runtime served those reads from stale memory (readback mode Relaxed). NHL 17 now runs with Precise readbacks; the start program and the default config set it, so existing players get it too. Checked on 1.00: the same match streaked with Relaxed and was clean with Precise; gameplay stayed at 60 fps.

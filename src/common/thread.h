@@ -6,6 +6,7 @@
 #pragma once
 
 #include <chrono>
+#include <functional>
 #include "common/types.h"
 
 namespace Common {
@@ -39,6 +40,10 @@ public:
     explicit AccurateTimer(std::chrono::nanoseconds target_interval);
 
     void Start();
+
+    /// Like Start(), but waits for the next interval with `wait` instead of sleeping.
+    /// `wait` must return once the given time has passed.
+    void Start(const std::function<void(std::chrono::nanoseconds)>& wait);
 
     void End();
 

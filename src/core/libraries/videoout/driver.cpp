@@ -5,6 +5,7 @@
 #include <limits>
 #include "common/assert.h"
 #include "common/debug.h"
+#include "common/input_latency.h"
 #include "common/thread.h"
 #include "core/debug_state.h"
 #include "core/emulator_settings.h"
@@ -238,11 +239,14 @@ int VideoOutDriver::ChangeBufferAttribute(VideoOutPort* port, s32 attributeIndex
 }
 
 void VideoOutDriver::Flip(const Request& req) {
-    // Update HDR status before presenting.
-    presenter->SetHDR(req.port->is_hdr);
+    if (!req.presented) {
+        // Update HDR status before presenting.
+        presenter->SetHDR(req.port->is_hdr);
 
-    // Present the frame.
-    presenter->Present(req.frame);
+        // Present the frame.
+        presenter->Present(req.frame);
+        Common::InputLatency::OnPresented(req.latency_serial, presenter->GetLastPresentId());
+    }
 
     // Update flip status.
     auto* port = req.port;
@@ -301,6 +305,7 @@ bool VideoOutDriver::SubmitFlip(VideoOutPort* port, s32 index, s64 flip_arg,
             }
             ++port->flip_status.flip_pending_num;
             port->flip_status.submit_tsc = Libraries::Kernel::sceKernelReadTsc();
+            Common::InputLatency::OnGuestFlip();
         }
     }
 
@@ -326,13 +331,41 @@ void VideoOutDriver::SubmitFlipInternal(VideoOutPort* port, s32 index, s64 flip_
     }
 
     std::scoped_lock lock{mutex};
-    requests.push({
+    requests.push_back({
         .frame = frame,
         .port = port,
         .flip_arg = flip_arg,
         .index = index,
         .eop = is_eop,
+        .latency_serial = Common::InputLatency::OnFlipQueued(requests.size()),
+        .presented = false,
     });
+}
+
+// Shows a flipped frame as soon as the GPU thread has prepared it, instead of at the next emulated
+// vblank. The game still sees the flip complete at the vblank, so its timing is unchanged; only
+// the image reaches the screen up to one vblank interval earlier. The present thread is the only
+// consumer of `requests`, so a request stays in place while it is presented outside the lock.
+void VideoOutDriver::PresentReadyFrames() {
+    while (true) {
+        Request* request = nullptr;
+        {
+            std::scoped_lock lock{mutex};
+            for (auto& queued : requests) {
+                if (!queued.presented) {
+                    request = &queued;
+                    break;
+                }
+            }
+        }
+        if (request == nullptr) {
+            return;
+        }
+        presenter->SetHDR(request->port->is_hdr);
+        presenter->Present(request->frame);
+        Common::InputLatency::OnPresented(request->latency_serial, presenter->GetLastPresentId());
+        request->presented = true;
+    }
 }
 
 void VideoOutDriver::PresentThread(std::stop_token token) {
@@ -359,14 +392,39 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
         std::scoped_lock lk{mutex};
         if (!requests.empty()) {
             const auto request = requests.front();
-            requests.pop();
+            requests.pop_front();
             return request;
         }
         return {};
     };
 
+    const char* present_at_vblank_env = std::getenv("SHADPS4_PRESENT_AT_VBLANK");
+    const bool present_early =
+        !(present_at_vblank_env && std::string_view{present_at_vblank_env} == "1");
+    LOG_INFO(Lib_VideoOut, "Frames are shown {}",
+             present_early ? "as soon as they are ready" : "at the emulated vblank");
+    const auto wait_for_vblank = [&](std::chrono::nanoseconds wait) {
+        const auto deadline = std::chrono::steady_clock::now() + wait;
+        while (true) {
+            if (!DebugState.IsGuestThreadsPaused()) {
+                PresentReadyFrames();
+            }
+            const auto left = deadline - std::chrono::steady_clock::now();
+            if (left <= std::chrono::nanoseconds::zero()) {
+                return;
+            }
+            Common::AccurateSleep(
+                std::min<std::chrono::nanoseconds>(left, std::chrono::microseconds(500)), nullptr,
+                false);
+        }
+    };
+
     while (!token.stop_requested()) {
-        timer.Start();
+        if (present_early) {
+            timer.Start(wait_for_vblank);
+        } else {
+            timer.Start();
+        }
         if (log_frame_stats) {
             worst_wakeup_ms =
                 std::max(worst_wakeup_ms,

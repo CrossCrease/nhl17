@@ -73,6 +73,10 @@ public:
         return *rasterizer.get();
     }
 
+    u64 GetLastPresentId() const {
+        return last_present_id;
+    }
+
     bool IsHDRSupported() const {
         return swapchain.HasHDR();
     }
@@ -135,6 +139,7 @@ private:
     std::vector<Frame> present_frames;
     std::queue<Frame*> free_queue;
     Frame* last_submit_frame;
+    u64 last_present_id = 0;
     std::mutex free_mutex;
     std::condition_variable free_cv;
     std::condition_variable_any frame_cv;

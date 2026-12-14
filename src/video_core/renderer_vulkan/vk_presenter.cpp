@@ -859,6 +859,7 @@ Frame* Presenter::PrepareBlankFrame(bool present_thread) {
 
 void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame) {
     PERFORMANCE_SCOPE("Present");
+    last_present_id = 0;
     // Free the frame for reuse
     const auto free_frame = [&] {
         if (!is_reusing_frame) {
@@ -1102,7 +1103,10 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
     // Present to swapchain.
     {
         std::scoped_lock submit_lock{Scheduler::submit_mutex};
-        if (!swapchain.Present()) {
+        if (swapchain.Present()) {
+            last_present_id = swapchain.GetLastPresentId();
+        } else {
+            last_present_id = 0;
             swapchain.Recreate(window.GetWidth(), window.GetHeight());
         }
     }

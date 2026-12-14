@@ -66,6 +66,7 @@ public:
 
     Libraries::Pad::OrbisPadButtonDataOffset buttonsState{};
     u64 time = 0;
+    u32 latency_seq = 0; // newest input-latency probe in this state (CrossCrease)
     AxisArray<s32> axes{axis_defaults};
     TouchpadEntry touchpad[2]{};
     Libraries::Pad::OrbisFVector3 acceleration = {0.0f, -9.81f, 0.0f};
@@ -93,6 +94,10 @@ public:
     State ReadState();
     int ReadStates(State* states, int states_num);
 
+private:
+    int ReadStatesLocked(State* states, int states_num);
+
+public:
     void Button(Libraries::Pad::OrbisPadButtonDataOffset button, bool isPressed);
     void Axis(Input::Axis axis, int value, bool smooth = true);
     void UpdateGyro(const float gyro[3]);

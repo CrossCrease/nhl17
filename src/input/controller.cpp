@@ -10,6 +10,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "common/input_latency.h"
 #include "common/logging/log.h"
 #include "core/emulator_settings.h"
 #include "core/libraries/kernel/time.h"
@@ -67,6 +68,19 @@ State GameController::ReadState() {
 
 int GameController::ReadStates(State* states, int states_num) {
     std::lock_guard lock{m_state_mutex};
+    const int read_count = ReadStatesLocked(states, states_num);
+    if (Common::InputLatency::Enabled() && read_count > 0) {
+        u32 newest_seq = 0;
+        for (int i = 0; i < read_count; ++i) {
+            newest_seq = std::max(newest_seq, states[i].latency_seq);
+        }
+        Common::InputLatency::OnPadRead(newest_seq, states_num, read_count,
+                                        static_cast<int>(m_states_queue.Size()));
+    }
+    return read_count;
+}
+
+int GameController::ReadStatesLocked(State* states, int states_num) {
     if (states_num <= 0) {
         return 0;
     }
@@ -96,14 +110,27 @@ int GameController::ReadStates(State* states, int states_num) {
 
 void GameController::Button(OrbisPadButtonDataOffset button, bool is_pressed) {
     std::lock_guard lock{m_state_mutex};
+    const bool was_pressed = True(m_state.buttonsState & button);
     m_state.OnButton(button, is_pressed);
+    if (is_pressed && !was_pressed && Common::InputLatency::Enabled()) {
+        m_state.latency_seq = Common::InputLatency::OnInput("button");
+    }
     PushStateLocked();
 }
 
 void GameController::Axis(Input::Axis axis, int value, bool smooth) {
     std::lock_guard lock{m_state_mutex};
     const u64 timestamp = Libraries::Kernel::sceKernelGetProcessTime();
+    const int previous = m_state.axes[std::to_underlying(axis)];
     m_state.OnAxis(axis, value, timestamp, smooth);
+    if (Common::InputLatency::Enabled()) {
+        const bool is_trigger = axis == Axis::TriggerLeft || axis == Axis::TriggerRight;
+        const int centre = is_trigger ? 0 : 128;
+        const int threshold = is_trigger ? 128 : 64;
+        if (std::abs(previous - centre) < threshold && std::abs(value - centre) >= threshold) {
+            m_state.latency_seq = Common::InputLatency::OnInput(is_trigger ? "trigger" : "stick");
+        }
+    }
     PushStateLocked(timestamp);
 }
 

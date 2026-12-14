@@ -812,6 +812,8 @@ set(COMMON src/common/logging/classes.cpp
            src/common/enum.h
            src/common/incremental_id.h
            src/common/interval_set.h
+           src/common/input_latency.cpp
+           src/common/input_latency.h
            src/common/io_file.cpp
            src/common/io_file.h
            src/common/lru_cache.h
