@@ -18,6 +18,7 @@
 #include "common/logging/log.h"
 #include "common/thread.h"
 #include "core/libraries/pad/pad.h"
+#include "core/libraries/videoout/driver.h"
 #include "input/controller.h"
 
 #ifdef _WIN32
@@ -138,6 +139,16 @@ std::string PadPipe::HandleCommand(const std::string& line) {
     std::ranges::transform(name, name.begin(), [](unsigned char c) { return std::tolower(c); });
     if (name == "key" || name == "mouse" || name == "text") {
         return PushHostEvent(stream, name);
+    }
+    if (name == "present") {
+        std::string timing_name;
+        stream >> timing_name;
+        Libraries::VideoOut::PresentTiming timing;
+        if (!Libraries::VideoOut::ParsePresentTiming(timing_name, timing)) {
+            return "ERR expected present <vblank|ready|paced>";
+        }
+        Libraries::VideoOut::SetPresentTiming(timing);
+        return "OK";
     }
     int pressed = -1;
     stream >> pressed;

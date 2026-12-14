@@ -8,15 +8,32 @@
 #include "common/polyfill_thread.h"
 #include "core/libraries/videoout/video_out.h"
 
+#include <array>
+#include <atomic>
+#include <chrono>
 #include <condition_variable>
-#include <mutex>
 #include <deque>
+#include <mutex>
+#include <string_view>
 
 namespace Vulkan {
 struct Frame;
 }
 
 namespace Libraries::VideoOut {
+
+/// When a flipped frame is presented on the host. The game always sees the flip complete at the
+/// emulated vblank; only the host present moves.
+enum class PresentTiming {
+    Vblank, ///< At the emulated vblank that completes the flip.
+    Ready,  ///< As soon as the GPU thread has prepared the frame.
+    Paced,  ///< At a steady point after the vblank, just after most frames are ready.
+};
+
+void SetPresentTiming(PresentTiming timing);
+PresentTiming GetPresentTiming();
+std::string_view PresentTimingName(PresentTiming timing);
+bool ParsePresentTiming(std::string_view name, PresentTiming& timing);
 
 struct VideoOutPort {
     SceVideoOutResolutionStatus resolution;
@@ -124,6 +141,7 @@ private:
         bool eop;
         u64 latency_serial;
         bool presented;
+        std::chrono::steady_clock::time_point ready_time;
 
         operator bool() const noexcept {
             return frame != nullptr;
@@ -131,7 +149,8 @@ private:
     };
 
     void Flip(const Request& req);
-    void PresentReadyFrames();
+    void PresentReadyFrames(PresentTiming timing);
+    std::chrono::nanoseconds PacedPresentOffset() const;
     void DrawBlankFrame(); // Video port out not open
     void DrawLastFrame();  // Used when there is no flip request
     void SubmitFlipInternal(VideoOutPort* port, s32 index, s64 flip_arg, bool is_eop = false);
@@ -141,6 +160,10 @@ private:
     VideoOutPort main_port{};
     std::jthread present_thread;
     std::deque<Request> requests;
+    std::chrono::steady_clock::time_point last_vblank{};
+    std::array<std::chrono::nanoseconds, 120> ready_offsets{};
+    size_t ready_offset_count = 0;
+    size_t ready_offset_next = 0;
 };
 
 } // namespace Libraries::VideoOut

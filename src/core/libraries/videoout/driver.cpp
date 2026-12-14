@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2025-2026 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <algorithm>
 #include <cstdlib>
 #include <limits>
 #include "common/assert.h"
@@ -339,14 +340,71 @@ void VideoOutDriver::SubmitFlipInternal(VideoOutPort* port, s32 index, s64 flip_
         .eop = is_eop,
         .latency_serial = Common::InputLatency::OnFlipQueued(requests.size()),
         .presented = false,
+        .ready_time = std::chrono::steady_clock::now(),
     });
 }
 
-// Shows a flipped frame as soon as the GPU thread has prepared it, instead of at the next emulated
-// vblank. The game still sees the flip complete at the vblank, so its timing is unchanged; only
-// the image reaches the screen up to one vblank interval earlier. The present thread is the only
-// consumer of `requests`, so a request stays in place while it is presented outside the lock.
-void VideoOutDriver::PresentReadyFrames() {
+namespace {
+
+std::atomic<PresentTiming> present_timing = [] {
+    PresentTiming timing = PresentTiming::Paced;
+    if (const char* env = std::getenv("SHADPS4_PRESENT_TIMING")) {
+        ParsePresentTiming(env, timing);
+    }
+    return timing;
+}();
+
+} // namespace
+
+void SetPresentTiming(PresentTiming timing) {
+    present_timing = timing;
+    LOG_INFO(Lib_VideoOut, "Present timing: {}", PresentTimingName(timing));
+}
+
+PresentTiming GetPresentTiming() {
+    return present_timing;
+}
+
+std::string_view PresentTimingName(PresentTiming timing) {
+    switch (timing) {
+    case PresentTiming::Vblank:
+        return "vblank";
+    case PresentTiming::Ready:
+        return "ready";
+    case PresentTiming::Paced:
+        return "paced";
+    }
+    return "unknown";
+}
+
+bool ParsePresentTiming(std::string_view name, PresentTiming& timing) {
+    for (const auto candidate : {PresentTiming::Vblank, PresentTiming::Ready, PresentTiming::Paced}) {
+        if (name == PresentTimingName(candidate)) {
+            timing = candidate;
+            return true;
+        }
+    }
+    return false;
+}
+
+// How long after the vblank a frame is presented in Paced timing: just after the time by which
+// 95 % of recent frames were ready, so frames reach the screen at an even rhythm.
+std::chrono::nanoseconds VideoOutDriver::PacedPresentOffset() const {
+    if (ready_offset_count < 30) {
+        return std::chrono::nanoseconds::zero();
+    }
+    std::array<std::chrono::nanoseconds, 120> sorted{};
+    std::copy_n(ready_offsets.begin(), ready_offset_count, sorted.begin());
+    const auto end = sorted.begin() + ready_offset_count;
+    const auto p95 = sorted.begin() + (ready_offset_count * 95) / 100;
+    std::nth_element(sorted.begin(), p95, end);
+    return *p95 + std::chrono::microseconds(500);
+}
+
+// Presents flipped frames before the vblank that completes their flip (Ready and Paced timing).
+// The present thread is the only consumer of `requests`, so a request stays in place while it is
+// presented outside the lock.
+void VideoOutDriver::PresentReadyFrames(PresentTiming timing) {
     while (true) {
         Request* request = nullptr;
         {
@@ -360,6 +418,16 @@ void VideoOutDriver::PresentReadyFrames() {
         }
         if (request == nullptr) {
             return;
+        }
+        const bool ready_this_interval = request->ready_time >= last_vblank;
+        if (timing == PresentTiming::Paced && ready_this_interval &&
+            std::chrono::steady_clock::now() < last_vblank + PacedPresentOffset()) {
+            return;
+        }
+        if (ready_this_interval) {
+            ready_offsets[ready_offset_next] = request->ready_time - last_vblank;
+            ready_offset_next = (ready_offset_next + 1) % ready_offsets.size();
+            ready_offset_count = std::min(ready_offset_count + 1, ready_offsets.size());
         }
         presenter->SetHDR(request->port->is_hdr);
         presenter->Present(request->frame);
@@ -398,16 +466,14 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
         return {};
     };
 
-    const char* present_at_vblank_env = std::getenv("SHADPS4_PRESENT_AT_VBLANK");
-    const bool present_early =
-        !(present_at_vblank_env && std::string_view{present_at_vblank_env} == "1");
-    LOG_INFO(Lib_VideoOut, "Frames are shown {}",
-             present_early ? "as soon as they are ready" : "at the emulated vblank");
+    LOG_INFO(Lib_VideoOut, "Present timing: {}", PresentTimingName(GetPresentTiming()));
+    u32 ticks_since_timing_log = 0;
+    PresentTiming timing = GetPresentTiming();
     const auto wait_for_vblank = [&](std::chrono::nanoseconds wait) {
         const auto deadline = std::chrono::steady_clock::now() + wait;
         while (true) {
             if (!DebugState.IsGuestThreadsPaused()) {
-                PresentReadyFrames();
+                PresentReadyFrames(timing);
             }
             const auto left = deadline - std::chrono::steady_clock::now();
             if (left <= std::chrono::nanoseconds::zero()) {
@@ -420,10 +486,18 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
     };
 
     while (!token.stop_requested()) {
-        if (present_early) {
-            timer.Start(wait_for_vblank);
-        } else {
+        timing = GetPresentTiming();
+        if (timing == PresentTiming::Vblank) {
             timer.Start();
+        } else {
+            timer.Start(wait_for_vblank);
+        }
+        last_vblank = std::chrono::steady_clock::now();
+        if (Common::InputLatency::Enabled() && ++ticks_since_timing_log >= 300) {
+            ticks_since_timing_log = 0;
+            LOG_INFO(Lib_VideoOut, "Present timing {}: paced offset {:.2f} ms after the vblank",
+                     PresentTimingName(timing),
+                     std::chrono::duration<double, std::milli>(PacedPresentOffset()).count());
         }
         if (log_frame_stats) {
             worst_wakeup_ms =
