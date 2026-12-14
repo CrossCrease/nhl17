@@ -27,8 +27,14 @@ feature in Faceoff; both servers write the same file format.
 - During an intermission (`Game_IsIntermission` or `Game_IsPeriodOver`) no players are sent: the
   game leaves them frozen and active.
 - Pulled goalies: a goalie slot counts only while its team has not pulled the goalie
-  (`Team_GoaliePulled`), the extra-attacker slot only while it has. The player in the penalty box
-  stands at x -14.2 m, outside the rink, so the rink check already drops him.
+  (`Team_GoaliePulled`), the extra-attacker slot only while it has. Offline the player in the penalty box
+  stands at x -14.2 m, outside the rink, so the rink check drops him. Online (1.00, test match
+  2026-12-14) his slot does not go to the box: it stays active, frozen to the decimetre where the
+  penalty was called, until the power play ends. So while a team is short-handed (the other team's
+  `Team_OnPowerPlay`), the runtime leaves out its skater who has stood still the longest, if he has
+  not moved for 1 s of running clock or for 3 s while a teammate moves; at most one per team. Checked
+  by replaying the rule over the recorded test frames: the frozen dot is gone for the whole power
+  play, one moving skater was dropped for 0.5 s at the call. Released in 0.4.19.
 - `CROSSCREASE_LIVE_DUMP=<file>` writes every report the runtime sends as one JSON line (tests).
 - Every 500 ms the newest frames go to the server as ShadNet command 51 (`CrossCreaseLive`) with a
   JSON body, on the already signed-in connection (no extra key needed). The server answers
