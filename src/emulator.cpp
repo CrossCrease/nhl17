@@ -589,26 +589,22 @@ void Emulator::Run(std::filesystem::path file, std::vector<std::string> args,
     game_info.trophy_index_map =
         ExtractTrophies("/app0/sce_sys/npbind.dat", "/app0/sce_sys/trophy");
 
-    std::string game_title = fmt::format("{} - {} <{}>", id, title, app_version);
-    std::string window_title = "";
-    std::string remote_url(Common::g_scm_remote_url);
-    std::string remote_host = Common::GetRemoteNameFromLink();
-    if (Common::g_is_release) {
-        if (remote_host == "shadps4-emu" || remote_url.length() == 0) {
-            window_title = fmt::format("shadPS4 v{} | {}", Common::g_version, game_title);
-        } else {
-            window_title =
-                fmt::format("shadPS4 {}/v{} | {}", remote_host, Common::g_version, game_title);
-        }
-    } else {
-        if (remote_host == "shadps4-emu" || remote_url.length() == 0) {
-            window_title = fmt::format("shadPS4 v{} {} {} | {}", Common::g_version,
-                                       Common::g_scm_branch, Common::g_scm_desc, game_title);
-        } else {
-            window_title = fmt::format("shadPS4 v{} {}/{} {} | {}", Common::g_version, remote_host,
-                                       Common::g_scm_branch, Common::g_scm_desc, game_title);
-        }
+    // CrossCrease window title (workspace rule):
+    // CrossCrease/<game id> v.<runtime version> | <title ID> - <game title> <<game version>>
+    // Runtime version = the release tag from git describe (v0.4.17-0-gHASH -> 0.4.17).
+    std::string runtime_version(Common::g_scm_desc);
+    if (!runtime_version.empty() && runtime_version[0] == 'v') {
+        runtime_version.erase(0, 1);
     }
+    if (const auto pos = runtime_version.find("-0-g");
+        pos != std::string::npos && runtime_version.find("-dirty") == std::string::npos) {
+        runtime_version.erase(pos);
+    }
+    if (runtime_version.empty()) {
+        runtime_version = "dev";
+    }
+    const std::string window_title = fmt::format("CrossCrease/nhl17 v.{} | {} - {} <{}>",
+                                                 runtime_version, id, title, app_version);
     window = std::make_unique<Frontend::WindowSDL>(EmulatorSettings.GetWindowWidth(),
                                                    EmulatorSettings.GetWindowHeight(), controllers,
                                                    window_title);
@@ -616,7 +612,7 @@ void Emulator::Run(std::filesystem::path file, std::vector<std::string> args,
     g_window = window.get();
 
     if (auto icon = mnt->ReadFile("/app0/sce_sys/icon0.png")) {
-        window->SetIcon(*icon);
+        window->SetIcon(*icon, id);
     } else {
         window->SetIcon({});
     }

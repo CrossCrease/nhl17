@@ -180,13 +180,12 @@ private:
 
     void NoteGpuWrite(VAddr device_addr, u64 size);
 
-    /// A guest write fault served from snapshots: the pages and their GPU-modified ranges.
+    /// A guest write fault served from snapshots: the pages picked for it.
     struct SnapshotRead {
         struct Page {
             VAddr addr;
             u32 slot;
             u64 snapshot_tick;
-            boost::container::small_vector<std::pair<VAddr, VAddr>, 4> ranges;
         };
         boost::container::small_vector<Page, 8> pages;
         u64 tick{};
@@ -197,11 +196,13 @@ private:
     bool PrepareSnapshotRead(VAddr device_addr, VAddr window_start, VAddr window_end,
                              SnapshotRead& read);
 
-    /// Any thread: waits for the snapshots and writes their GPU data to guest memory.
-    void WriteSnapshotRead(const SnapshotRead& read);
+    /// Any thread: waits until the GPU has copied the snapshots.
+    void WaitSnapshotRead(const SnapshotRead& read);
 
-    /// GPU thread: marks the served pages as no longer GPU modified. Returns false when the
-    /// faulting page was written by the GPU again in the meantime.
+    /// GPU thread: writes the snapshots of the pages that are still GPU modified to guest memory
+    /// and marks them as no longer GPU modified. Writing here, where faults are served one at a
+    /// time, keeps a snapshot from landing after another fault served the page and the guest
+    /// wrote it. Returns false when the faulting page was not served.
     bool CommitSnapshotRead(const SnapshotRead& read, VAddr page_addr);
 
     bool SynchronizeMemory(const Buffer* arena, VAddr device_addr, u32 size, bool is_written,

@@ -280,6 +280,9 @@ namespace CrossCrease.Nhl17
                 network["shadnet_webapi_server"] = caCertificate != "" && Text(connection, "psn_webapi_tls_port") != ""
                     ? "https://" + server + ":" + Text(connection, "psn_webapi_tls_port")
                     : "http://" + server + ":" + Text(connection, "psn_webapi_http_port");
+                // Precise readbacks: the game reads GPU results back on the CPU. Relaxed served those reads from
+                // stale memory, which drew dark streaks from players' hair and beards across heads and faces.
+                Section(config, "GPU")["readbacks_mode"] = 2;
                 Section(config, "GPU")["readback_linear_images_enabled"] = true;
                 Section(config, "GPU")["vblank_frequency"] = frameRate;
                 Section(config, "Vulkan")["vkvalidation_enabled"] = false;

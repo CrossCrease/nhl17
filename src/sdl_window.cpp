@@ -10,6 +10,22 @@
 #include <cmrc/cmrc.hpp>
 #include <crosscrease/friends_panel.h>
 #include <stb_image.h>
+#include <thread>
+#include <stb_image_write.h>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <shellapi.h>
+#include <shobjidl.h>
+#include <propkey.h>
+#include <propvarutil.h>
+#pragma comment(lib, "shell32.lib")
+#pragma comment(lib, "shlwapi.lib")
+#pragma comment(lib, "propsys.lib")
+#endif
+#include "common/path_util.h"
 
 #include "common/assert.h"
 #include "common/elf_info.h"
@@ -193,13 +209,111 @@ WindowSDL::WindowSDL(s32 width_, s32 height_, Input::GameControllers* controller
 
 WindowSDL::~WindowSDL() = default;
 
-void WindowSDL::SetIcon(std::span<const u8> png_data) {
+void WindowSDL::SetIcon(std::span<const u8> png_data, std::string_view title_id) {
     if (png_data.empty()) {
         LOG_WARNING(Core, "No window icon data available, using default icon.");
         SetDefaultWindowIcon(window);
         return;
     }
     SetWindowIcon(window, std::vector<u8>(png_data.begin(), png_data.end()));
+    SetTaskbarIcon(png_data, title_id);
+}
+
+// Windows groups taskbar buttons by app and shows the icon built into the runtime's exe on the
+// group button. Give the game window its own app ID and the game's icon (icon0.png written as a
+// 256x256 .ico in the user folder), so the taskbar shows the game's icon.
+void WindowSDL::SetTaskbarIcon(std::span<const u8> png_data, std::string_view title_id) {
+#ifdef _WIN32
+    if (title_id.empty()) {
+        return;
+    }
+    int w = 0, h = 0;
+    u8* rgba = stbi_load_from_memory(png_data.data(), static_cast<int>(png_data.size()), &w, &h,
+                                     nullptr, 4);
+    if (rgba == nullptr) {
+        return;
+    }
+    SCOPE_EXIT {
+        stbi_image_free(rgba);
+    };
+    // Box-filter down to 256x256, the largest size an .ico entry holds.
+    constexpr int size = 256;
+    std::vector<u8> scaled(size * size * 4);
+    for (int y = 0; y < size; ++y) {
+        for (int x = 0; x < size; ++x) {
+            const int x0 = x * w / size, x1 = std::max(x0 + 1, (x + 1) * w / size);
+            const int y0 = y * h / size, y1 = std::max(y0 + 1, (y + 1) * h / size);
+            for (int c = 0; c < 4; ++c) {
+                u32 sum = 0;
+                for (int sy = y0; sy < y1; ++sy) {
+                    for (int sx = x0; sx < x1; ++sx) {
+                        sum += rgba[(sy * w + sx) * 4 + c];
+                    }
+                }
+                scaled[(y * size + x) * 4 + c] = static_cast<u8>(sum / ((x1 - x0) * (y1 - y0)));
+            }
+        }
+    }
+    std::vector<u8> png;
+    stbi_write_png_to_func(
+        [](void* ctx, void* data, int len) {
+            auto* out = static_cast<std::vector<u8>*>(ctx);
+            out->insert(out->end(), static_cast<u8*>(data), static_cast<u8*>(data) + len);
+        },
+        &png, size, size, 4, scaled.data(), size * 4);
+    if (png.empty()) {
+        return;
+    }
+    // ICO header + one directory entry holding the PNG (width/height 0 = 256).
+    std::vector<u8> ico = {0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 1, 0, 32, 0};
+    const u32 len = static_cast<u32>(png.size()), offset = 22;
+    for (int i = 0; i < 4; ++i) ico.push_back(static_cast<u8>(len >> (8 * i)));
+    for (int i = 0; i < 4; ++i) ico.push_back(static_cast<u8>(offset >> (8 * i)));
+    ico.insert(ico.end(), png.begin(), png.end());
+
+    const auto dir = Common::FS::GetUserPath(Common::FS::PathType::UserDir) / "icons";
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    const auto ico_path = dir / (std::string(title_id) + ".ico");
+    {
+        Common::FS::IOFile file(ico_path, Common::FS::FileAccessMode::Create);
+        if (!file.IsOpen() || file.WriteRaw<u8>(ico.data(), ico.size()) != ico.size()) {
+            LOG_WARNING(Core, "Could not write the taskbar icon {}", ico_path.string());
+            return;
+        }
+    }
+
+    const auto hwnd = static_cast<HWND>(SDL_GetPointerProperty(
+        SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
+    IPropertyStore* store = nullptr;
+    if (hwnd == nullptr || FAILED(SHGetPropertyStoreForWindow(hwnd, IID_PPV_ARGS(&store)))) {
+        return;
+    }
+    const std::wstring app_id = L"CrossCrease." + std::wstring(title_id.begin(), title_id.end());
+    const std::wstring icon_res = ico_path.wstring() + L",0";
+    PROPVARIANT value;
+    if (SUCCEEDED(InitPropVariantFromString(icon_res.c_str(), &value))) {
+        store->SetValue(PKEY_AppUserModel_RelaunchIconResource, value);
+        PropVariantClear(&value);
+    }
+    if (SUCCEEDED(InitPropVariantFromString(app_id.c_str(), &value))) {
+        store->SetValue(PKEY_AppUserModel_ID, value);
+        PropVariantClear(&value);
+    }
+    store->Commit();
+    store->Release();
+    // The taskbar takes the app ID and icon when it adds the window's button, which happened
+    // when the window was first shown. Show the window again once, shortly after, so the button
+    // is added anew with the game's icon (hiding and showing at once is not enough).
+    std::thread([hwnd] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        if (IsWindow(hwnd) && IsWindowVisible(hwnd)) {
+            ShowWindow(hwnd, SW_HIDE);
+            std::this_thread::sleep_for(std::chrono::milliseconds(300));
+            ShowWindow(hwnd, SW_SHOW);
+        }
+    }).detach();
+#endif
 }
 
 void WindowSDL::WaitEvent() {

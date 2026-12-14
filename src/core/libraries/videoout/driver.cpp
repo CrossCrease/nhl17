@@ -1,10 +1,12 @@
 // SPDX-FileCopyrightText: Copyright 2025-2026 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <algorithm>
 #include <cstdlib>
 #include <limits>
 #include "common/assert.h"
 #include "common/debug.h"
+#include "common/input_latency.h"
 #include "common/thread.h"
 #include "core/debug_state.h"
 #include "core/emulator_settings.h"
@@ -238,11 +240,14 @@ int VideoOutDriver::ChangeBufferAttribute(VideoOutPort* port, s32 attributeIndex
 }
 
 void VideoOutDriver::Flip(const Request& req) {
-    // Update HDR status before presenting.
-    presenter->SetHDR(req.port->is_hdr);
+    if (!req.presented) {
+        // Update HDR status before presenting.
+        presenter->SetHDR(req.port->is_hdr);
 
-    // Present the frame.
-    presenter->Present(req.frame);
+        // Present the frame.
+        presenter->Present(req.frame);
+        Common::InputLatency::OnPresented(req.latency_serial, presenter->GetLastPresentId());
+    }
 
     // Update flip status.
     auto* port = req.port;
@@ -301,6 +306,7 @@ bool VideoOutDriver::SubmitFlip(VideoOutPort* port, s32 index, s64 flip_arg,
             }
             ++port->flip_status.flip_pending_num;
             port->flip_status.submit_tsc = Libraries::Kernel::sceKernelReadTsc();
+            Common::InputLatency::OnGuestFlip();
         }
     }
 
@@ -326,13 +332,125 @@ void VideoOutDriver::SubmitFlipInternal(VideoOutPort* port, s32 index, s64 flip_
     }
 
     std::scoped_lock lock{mutex};
-    requests.push({
+    requests.push_back({
         .frame = frame,
         .port = port,
         .flip_arg = flip_arg,
         .index = index,
         .eop = is_eop,
+        .latency_serial = Common::InputLatency::OnFlipQueued(requests.size()),
+        .presented = false,
+        .ready_time = std::chrono::steady_clock::now(),
     });
+}
+
+namespace {
+
+std::atomic<PresentTiming> present_timing = [] {
+    PresentTiming timing = PresentTiming::Paced;
+    if (const char* env = std::getenv("SHADPS4_PRESENT_TIMING")) {
+        ParsePresentTiming(env, timing);
+    }
+    return timing;
+}();
+
+} // namespace
+
+void SetPresentTiming(PresentTiming timing) {
+    present_timing = timing;
+    LOG_INFO(Lib_VideoOut, "Present timing: {}", PresentTimingName(timing));
+}
+
+PresentTiming GetPresentTiming() {
+    return present_timing;
+}
+
+std::string_view PresentTimingName(PresentTiming timing) {
+    switch (timing) {
+    case PresentTiming::Vblank:
+        return "vblank";
+    case PresentTiming::Ready:
+        return "ready";
+    case PresentTiming::Paced:
+        return "paced";
+    }
+    return "unknown";
+}
+
+bool ParsePresentTiming(std::string_view name, PresentTiming& timing) {
+    for (const auto candidate : {PresentTiming::Vblank, PresentTiming::Ready, PresentTiming::Paced}) {
+        if (name == PresentTimingName(candidate)) {
+            timing = candidate;
+            return true;
+        }
+    }
+    return false;
+}
+
+// How long after the vblank a frame is presented in Paced timing: just after the time by which
+// the host GPU had finished drawing 95 % of recent frames, so frames reach the screen at an even
+// rhythm. GPU-done times are used, not the flip's ready time: the guest's EOP arrives once the
+// frame is recorded, and the host GPU may still draw it for several milliseconds (NHL 20).
+std::chrono::nanoseconds VideoOutDriver::OffsetWindow::Percentile(size_t percent) const {
+    if (count == 0) {
+        return std::chrono::nanoseconds::zero();
+    }
+    std::array<std::chrono::nanoseconds, 120> sorted{};
+    std::copy_n(values.begin(), count, sorted.begin());
+    const auto end = sorted.begin() + count;
+    const auto nth = sorted.begin() + std::min(count - 1, (count * percent) / 100);
+    std::nth_element(sorted.begin(), nth, end);
+    return *nth;
+}
+
+std::chrono::nanoseconds VideoOutDriver::PacedPresentOffset() const {
+    if (drawn_offsets.count < 30) {
+        return std::chrono::nanoseconds::zero();
+    }
+    return drawn_offsets.Percentile(95) + std::chrono::microseconds(500);
+}
+
+// Presents flipped frames before the vblank that completes their flip (Ready and Paced timing).
+// The present thread is the only consumer of `requests`, so a request stays in place while it is
+// presented outside the lock.
+void VideoOutDriver::PresentReadyFrames(PresentTiming timing) {
+    while (true) {
+        Request* request = nullptr;
+        {
+            std::scoped_lock lock{mutex};
+            for (auto& queued : requests) {
+                if (!queued.presented) {
+                    request = &queued;
+                    break;
+                }
+            }
+        }
+        if (request == nullptr) {
+            return;
+        }
+        if (timing == PresentTiming::Paced) {
+            const auto now = std::chrono::steady_clock::now();
+            if (request->drawn_time == std::chrono::steady_clock::time_point{}) {
+                if (!presenter->IsFrameDrawn(request->frame)) {
+                    return;
+                }
+                request->drawn_time = now;
+                if (request->drawn_time >= last_vblank) {
+                    drawn_offsets.Add(request->drawn_time - last_vblank);
+                }
+                if (request->ready_time >= last_vblank) {
+                    handover_offsets.Add(request->ready_time - last_vblank);
+                }
+            }
+            if (request->drawn_time >= last_vblank && now < last_vblank + PacedPresentOffset()) {
+                return;
+            }
+        }
+        presenter->SetHDR(request->port->is_hdr);
+        presenter->Present(request->frame);
+        Common::InputLatency::OnPresented(request->latency_serial, presenter->GetLastPresentId());
+        request->presented = true;
+    }
 }
 
 void VideoOutDriver::PresentThread(std::stop_token token) {
@@ -359,14 +477,53 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
         std::scoped_lock lk{mutex};
         if (!requests.empty()) {
             const auto request = requests.front();
-            requests.pop();
+            requests.pop_front();
             return request;
         }
         return {};
     };
 
+    LOG_INFO(Lib_VideoOut, "Present timing: {}", PresentTimingName(GetPresentTiming()));
+    u32 ticks_since_timing_log = 0;
+    PresentTiming timing = GetPresentTiming();
+    const auto wait_for_vblank = [&](std::chrono::nanoseconds wait) {
+        const auto deadline = std::chrono::steady_clock::now() + wait;
+        while (true) {
+            if (!DebugState.IsGuestThreadsPaused()) {
+                PresentReadyFrames(timing);
+            }
+            const auto left = deadline - std::chrono::steady_clock::now();
+            if (left <= std::chrono::nanoseconds::zero()) {
+                return;
+            }
+            Common::AccurateSleep(
+                std::min<std::chrono::nanoseconds>(left, std::chrono::microseconds(500)), nullptr,
+                false);
+        }
+    };
+
     while (!token.stop_requested()) {
-        timer.Start();
+        timing = GetPresentTiming();
+        if (timing == PresentTiming::Vblank) {
+            timer.Start();
+        } else {
+            timer.Start(wait_for_vblank);
+        }
+        last_vblank = std::chrono::steady_clock::now();
+        if (Common::InputLatency::Enabled() && ++ticks_since_timing_log >= 300) {
+            ticks_since_timing_log = 0;
+            const auto ms = [](std::chrono::nanoseconds value) {
+                return std::chrono::duration<double, std::milli>(value).count();
+            };
+            LOG_INFO(Lib_VideoOut,
+                     "Present timing {}: paced offset {:.2f} ms after the vblank; frames handed "
+                     "over p50/p90/p95 {:.2f}/{:.2f}/{:.2f} ms, drawn p50/p90/p95 "
+                     "{:.2f}/{:.2f}/{:.2f} ms",
+                     PresentTimingName(timing), ms(PacedPresentOffset()),
+                     ms(handover_offsets.Percentile(50)), ms(handover_offsets.Percentile(90)),
+                     ms(handover_offsets.Percentile(95)), ms(drawn_offsets.Percentile(50)),
+                     ms(drawn_offsets.Percentile(90)), ms(drawn_offsets.Percentile(95)));
+        }
         if (log_frame_stats) {
             worst_wakeup_ms =
                 std::max(worst_wakeup_ms,

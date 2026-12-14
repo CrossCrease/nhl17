@@ -73,6 +73,20 @@ public:
         return *rasterizer.get();
     }
 
+    u64 GetLastPresentId() const {
+        return last_present_id;
+    }
+
+    // Whether the host GPU has finished drawing the frame (its ready tick was reached).
+    bool IsFrameDrawn(const Frame* frame) const {
+        if (frame == nullptr || !frame->ready_semaphore) {
+            return true;
+        }
+        const auto [result, value] =
+            instance.GetDevice().getSemaphoreCounterValue(frame->ready_semaphore);
+        return result != vk::Result::eSuccess || value >= frame->ready_tick;
+    }
+
     bool IsHDRSupported() const {
         return swapchain.HasHDR();
     }
@@ -135,6 +149,7 @@ private:
     std::vector<Frame> present_frames;
     std::queue<Frame*> free_queue;
     Frame* last_submit_frame;
+    u64 last_present_id = 0;
     std::mutex free_mutex;
     std::condition_variable free_cv;
     std::condition_variable_any frame_cv;

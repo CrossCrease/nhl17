@@ -188,7 +188,7 @@ void BufferCache::ReadMemory(VAddr device_addr, u64 size, bool is_write, bool as
             const auto [window_start, window_end] = get_window(arena);
             SnapshotRead read;
             if (PrepareSnapshotRead(device_addr, window_start, window_end, read)) {
-                WriteSnapshotRead(read);
+                WaitSnapshotRead(read);
                 if (CommitSnapshotRead(read, page_addr)) {
                     memory_tracker->MarkRegionAsCpuModified(device_addr, size);
                     return;
@@ -200,8 +200,9 @@ void BufferCache::ReadMemory(VAddr device_addr, u64 size, bool is_write, bool as
     }
     if (use_snapshots) {
         // The GPU thread picks the snapshots, this guest thread waits for them, so the GPU
-        // thread keeps feeding the GPU in the meantime. When the GPU writes the page again
-        // while this thread waits, the snapshot path is tried again before the exact path.
+        // thread keeps feeding the GPU in the meantime; then the GPU thread writes them. When
+        // the GPU writes the page again while this thread waits, the snapshot path is tried
+        // again before the exact path.
         static constexpr int MaxAttempts = 3;
         for (int attempt = 0; attempt < MaxAttempts; ++attempt) {
             SnapshotRead read;
@@ -217,7 +218,7 @@ void BufferCache::ReadMemory(VAddr device_addr, u64 size, bool is_write, bool as
             if (!prepared) {
                 return;
             }
-            WriteSnapshotRead(read);
+            WaitSnapshotRead(read);
             bool committed = false;
             liverpool->SendCommand<true>([&] {
                 committed = CommitSnapshotRead(read, page_addr);
@@ -733,10 +734,6 @@ bool BufferCache::PrepareSnapshotRead(VAddr device_addr, VAddr window_start, VAd
             page.addr = jt->first;
             page.slot = jt->second.slot;
             page.snapshot_tick = jt->second.snapshot_tick;
-            gpu_modified_ranges.ForEachInRange(jt->first, BYTES_PER_PAGE,
-                                               [&](VAddr start, VAddr end) {
-                                                   page.ranges.emplace_back(start, end);
-                                               });
             read.tick = std::max(read.tick, jt->second.snapshot_tick);
         }
     }
@@ -752,20 +749,11 @@ bool BufferCache::PrepareSnapshotRead(VAddr device_addr, VAddr window_start, VAd
     return true;
 }
 
-void BufferCache::WriteSnapshotRead(const SnapshotRead& read) {
+void BufferCache::WaitSnapshotRead(const SnapshotRead& read) {
     auto* semaphore = scheduler.GetWorkSemaphore();
     if (!semaphore->IsFree(read.tick)) {
         PERFORMANCE_SCOPE("WaitReadbackSnapshot");
         semaphore->Wait(read.tick);
-    }
-    for (const auto& page : read.pages) {
-        const u64 slot_offset = u64(page.slot) * BYTES_PER_PAGE;
-        readback_snapshots->Invalidate(slot_offset, BYTES_PER_PAGE);
-        const u8* data = readback_snapshots->mapped_data.data() + slot_offset;
-        for (const auto& [start, end] : page.ranges) {
-            memory->TryWriteBacking(std::bit_cast<u8*>(start), data + (start - page.addr),
-                                    end - start);
-        }
     }
 }
 
@@ -774,11 +762,21 @@ bool BufferCache::CommitSnapshotRead(const SnapshotRead& read, VAddr page_addr) 
     std::scoped_lock lk{readback_mutex};
     for (const auto& page : read.pages) {
         const auto it = readback_pages.find(page.addr);
-        // A page the GPU wrote again since its snapshot stays GPU modified.
+        // A page the GPU wrote again since its snapshot stays GPU modified. A page that another
+        // fault served since this one picked it is no longer GPU modified: the guest may have
+        // written it since then, so its snapshot must not be written over the guest's data.
         if (it == readback_pages.end() || it->second.state != ReadbackState::Snapshotted ||
-            it->second.snapshot_tick != page.snapshot_tick) {
+            it->second.snapshot_tick != page.snapshot_tick ||
+            !memory_tracker->IsRegionGpuModified(page.addr, BYTES_PER_PAGE)) {
             continue;
         }
+        const u64 slot_offset = u64(page.slot) * BYTES_PER_PAGE;
+        readback_snapshots->Invalidate(slot_offset, BYTES_PER_PAGE);
+        const u8* data = readback_snapshots->mapped_data.data() + slot_offset;
+        gpu_modified_ranges.ForEachInRange(page.addr, BYTES_PER_PAGE, [&](VAddr start, VAddr end) {
+            memory->TryWriteBacking(std::bit_cast<u8*>(start), data + (start - page.addr),
+                                    end - start);
+        });
         gpu_modified_ranges.Subtract(page.addr, BYTES_PER_PAGE);
         memory_tracker->UnmarkRegionAsGpuModified(page.addr, BYTES_PER_PAGE, false);
         served |= page.addr == page_addr;
