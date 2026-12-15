@@ -40,6 +40,15 @@ These modes are playable online on the CrossCrease server:
 
 CrossCrease never includes or downloads game files, console firmware, keys or saves.
 
+### Frame rate, image quality and controller response
+
+The launcher offers the following options in NHL 17 settings. The command-line equivalents work with the start program and the offline and online PowerShell scripts.
+
+- For offline play on a fast display, **120 fps + recovery** (`-FrameRate 120 -RecoverLateFlips`) lets one late frame complete in an unused refresh interval. It keeps the vblank timer running at 120 Hz. This is experimental and can still miss the 8.33 ms budget. Use standard timing online. Recovery is inactive at 60 Hz and for half-rate flips. It cannot detect an online match.
+- **Image filter** (`-Scaling default|off|fsr|sharp`) preserves existing settings by default. At 900p, the game already scales the scene to 1080p. Sharp runs RCAS on that output at 1080p, including the game HUD. Above 1080p it runs FSR 1 upscaling before sharpening. Below 1080p the filter is skipped. Try 1080p render resolution for more real detail if performance allows. Disable sharpening if edges shimmer.
+- **Frame delivery** (`-Presentation paced|ready`) defaults to paced. Low latency (ready) can reduce the time before showing a frame at the cost of uneven spacing. It does not change controller polling, game logic or network timing.
+- **Performance log** (`-TimingLog`) records frame and input diagnostics in `user/log/shad_log.txt`. The start program also extracts timing summaries to `logs/online-<time>/timing.log` on exit. Compare the same camera and game situation with one setting changed. The input probe times the next frame after a read. Use the [screen meter](tools/latency/README.md) to check when animation starts. Disable logging after testing.
+
 ## Repository layout
 
 | Path | Contents |
