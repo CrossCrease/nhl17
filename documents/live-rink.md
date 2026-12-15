@@ -201,3 +201,14 @@ records and 5 undecodable markers. Records start on 512-byte boundaries with RPL
 an LZ4 frame and YLPR. Decoded records include SkaterHome_ and SkaterAway_ tables.
 No decoded record started with a recognized MP4, WebM, RIFF or Ogg header. This is
 evidence of game state, not a verified way to export video. Keep raw files local.
+
+### 2026-12-15 - scoring verified in Play Now 1.00
+
+CPU vs CPU, Marchand (63), Backes and Chara, first period 19:25 (34950 ticks). The scorer and time matched the on-screen
+Action Tracker. The assist names came from the live player arrays. Path to replay:
+Pause > Action Tracker. A rotating capture of the live game also saved the scoring play automatically. Select the goal and press Cross.
+Captured the rendered game client area with PrintWindow, flags 3, at 1280x720. Cropped
+the video panel only. The runtime dump went through the title's server parser, snapshot,
+website cleaner, recorder and score correction. The stored scorer matched. Both Chromium
+and the Windows launcher played the reviewed silent clip through the local video endpoint.
+This does not test online transport or automatic Action Tracker selection.
