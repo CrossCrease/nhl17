@@ -4,6 +4,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- Report skater and goalie box scores alongside goals and assists on the live rink.
+
 - Report individual goals and assists for players with points. Verified in offline Play Now 1.00 with Action Tracker. Requires scoring support on the server.
 - Experimental 120 fps late frame recovery for offline play. A frame that just missed a refresh can complete before the next one. The existing 60 and 120 fps choices keep their timing.
 - Optional RCAS sharpening at matching output resolution, including 900p scenes displayed at 1080p. Fixed the Vulkan output transition for FSR without sharpening. Added launch options for filtering, low-latency presentation and local frame and controller timing summaries.

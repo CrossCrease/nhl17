@@ -212,3 +212,19 @@ the video panel only. The runtime dump went through the title's server parser, s
 website cleaner, recorder and score correction. The stored scorer matched. Both Chromium
 and the Windows launcher played the reviewed silent clip through the local video endpoint.
 This does not test online transport or automatic Action Tracker selection.
+
+## 2026-12-15 - individual box score, Play Now 1.00
+
+Read Player_SkaterIndex or Player_GoalieIndex from each of the 80 player slots.
+Add one to a valid index to access the 71-entry Skater or 11-entry Goalie
+array. Each side occupies 35 skater and five goalie indices. A negative index
+has no record. Player_PlayedSeconds and Player_PenaltyMin use player slots.
+The new runtime produced 36 skaters and two goalies. Verified the full rows
+through the game server parser, snapshot, website cleaner and replay encoder.
+In vars17 the skater shots summed to 6 and 6, faceoffs won to 4 and 3,
+plus/minus to -10 and +10. A separate BaseOnly run gave Marchand one shot
+and Gibson one shot against. This run did not show nonzero individual PIM
+or blocked shots. Verify those in a penalty game. No 1.08 or online test.
+
+The Action Tracker clip still requires the game to display the event. No
+automatic background renderer or automatic public client upload is enabled.

@@ -135,14 +135,32 @@ constexpr std::array<StatName, 24> STATS{{{"score", "Team_Score"},
 constexpr s32 PLAYERS = 81;
 constexpr s32 PLAYERS_PER_TEAM = 40;
 using PlayerValues = std::array<s32, PLAYERS>;
-constexpr std::array<const char*, 5> PLAYER_VARS{
+constexpr std::array<const char*, 21> PLAYER_VARS{
     "Player_PenaltySecondsRemaining", // seconds of the game clock; 0 for everyone not in the box
     "Player_JerseyNum",
     "Player_GoalsScored",
     "Player_GoalsAssisted",
     "Player_LastName", // FNV-1 hash of the name; see FindNames
+    "Player_SkaterIndex",
+    "Player_GoalieIndex",
+    "Player_PlayedSeconds",
+    "Player_PenaltyMin",
+    "Skater_Shots",
+    "Skater_PlusMinus",
+    "Skater_Hits",
+    "Skater_BlockedShots",
+    "Skater_Giveaways",
+    "Skater_Takeaways",
+    "Skater_FaceoffsWon",
+    "Skater_FaceoffsTaken",
+    "Skater_PassesCompleted",
+    "Skater_PassesAttempted",
+    "Goalie_ShotsAgainst",
+    "Goalie_GoalsAgainst",
 };
-enum : size_t { PENALTY_SECONDS = STATS.size(), JERSEY, GOALS_SCORED, GOALS_ASSISTED, LAST_NAME, VARS };
+enum : size_t { PENALTY_SECONDS = STATS.size(), JERSEY, GOALS_SCORED, GOALS_ASSISTED, LAST_NAME,
+                SKATER_INDEX, GOALIE_INDEX, PLAYED_SECONDS, PLAYER_PIM, FIRST_SKATER_STAT,
+                FIRST_GOALIE_STAT = FIRST_SKATER_STAT + 10, VARS = FIRST_GOALIE_STAT + 2 };
 using Records = std::array<u64, VARS>;
 
 // The game's event log: a list of everything that happened in the game, kept for its box score.
@@ -658,11 +676,68 @@ bool ReadStats(u64 base, const Layout& l, const Records& records, Json* values) 
     return !values->empty();
 }
 
-bool ReadPlayerValues(u64 base, const Layout& l, u64 record, PlayerValues* values) {
+template <size_t N>
+bool ReadPlayerValues(u64 base, const Layout& l, u64 record, std::array<s32, N>* values) {
     u64 head = 0;
     return record != 0 && ReadGuest(record - 0x20, &head, 8) && head == base + l.value &&
            ReadGuest(record, values->data(), sizeof(*values));
 }
+
+struct IndividualStats {
+    PlayerValues skater{}, goalie{}, played{}, pim{};
+    std::array<std::array<s32, 71>, 10> skaters{};
+    std::array<std::array<s32, 11>, 2> goalies{};
+    bool has_skaters = false, has_goalies = false;
+
+    void Read(u64 base, const Layout& l, const Records& records) {
+        const auto read = [&](size_t key, auto& data) {
+            return ReadPlayerValues(base, l, records[key], &data);
+        };
+        if (!read(PLAYED_SECONDS, played) || !read(PLAYER_PIM, pim)) {
+            return;
+        }
+        has_skaters = read(SKATER_INDEX, skater);
+        for (size_t j = 0; j < skaters.size(); ++j) {
+            has_skaters = has_skaters && read(FIRST_SKATER_STAT + j, skaters[j]);
+        }
+        has_goalies = read(GOALIE_INDEX, goalie);
+        for (size_t j = 0; j < goalies.size(); ++j) {
+            has_goalies = has_goalies && read(FIRST_GOALIE_STAT + j, goalies[j]);
+        }
+    }
+
+    Json Row(s32 i) const {
+        if (played[i] < 0 || played[i] > 86400 || pim[i] < 0 || pim[i] > 999) {
+            return {};
+        }
+        const s32 team = (i - 1) / PLAYERS_PER_TEAM;
+        Json row = Json::array({played[i], pim[i]});
+        if (has_skaters && skater[i] >= team * 35 && skater[i] < (team + 1) * 35) {
+            const size_t j = skater[i] + 1;
+            for (const auto& column : skaters) {
+                const s32 v = column[j];
+                if (v < (row.size() == 3 ? -99 : 0) || v > 9999) {
+                    return {};
+                }
+                row.push_back(v);
+            }
+            if (row[8] > row[9] || row[10] > row[11] || row[3] > 99) {
+                return {};
+            }
+        } else if (has_goalies && goalie[i] >= team * 5 && goalie[i] < (team + 1) * 5) {
+            const size_t j = goalie[i] + 1;
+            const s32 shots = goalies[0][j], goals = goalies[1][j];
+            if (shots > 9999 || goals < 0 || goals > shots || (!played[i] && !shots)) {
+                return {};
+            }
+            row.push_back(shots);
+            row.push_back(goals);
+        } else {
+            return {};
+        }
+        return row;
+    }
+};
 
 // The players' last names, by their hash. The game keeps every text it hashed in nodes on its heap:
 // [hash (its upper half may hold anything), char* text]. A text counts only if it gives the hash
@@ -879,13 +954,16 @@ struct PenaltyReader {
         if (have_numbers && values.contains("score") &&
             ReadPlayerValues(base, l, records[GOALS_SCORED], &goals) &&
             ReadPlayerValues(base, l, records[GOALS_ASSISTED], &assists)) {
+            IndividualStats individual;
+            individual.Read(base, l, records);
             s32 totals[2]{}, helpers[2]{};
             for (s32 i = 1; i < PLAYERS; ++i) {
                 if (goals[i] < 0 || goals[i] > 99 || assists[i] < 0 || assists[i] > 99) {
                     scoring.clear();
                     break;
                 }
-                if (!goals[i] && !assists[i]) {
+                Json detail = individual.Row(i);
+                if (!goals[i] && !assists[i] && detail.empty()) {
                     continue;
                 }
                 const s32 team = (i - 1) / PLAYERS_PER_TEAM;
@@ -898,6 +976,9 @@ struct PenaltyReader {
                 }
                 scoring.push_back(Json::array({team, i - team * PLAYERS_PER_TEAM, number(i), name,
                                                goals[i], assists[i]}));
+                if (!detail.empty()) {
+                    scoring.back().push_back(std::move(detail));
+                }
             }
             for (int team = 0; team < 2; ++team) {
                 if (totals[team] != values["score"][team] || helpers[team] > 2 * totals[team]) {
