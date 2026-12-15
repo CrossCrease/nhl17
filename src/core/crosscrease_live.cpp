@@ -135,12 +135,14 @@ constexpr std::array<StatName, 24> STATS{{{"score", "Team_Score"},
 constexpr s32 PLAYERS = 81;
 constexpr s32 PLAYERS_PER_TEAM = 40;
 using PlayerValues = std::array<s32, PLAYERS>;
-constexpr std::array<const char*, 3> PLAYER_VARS{
+constexpr std::array<const char*, 5> PLAYER_VARS{
     "Player_PenaltySecondsRemaining", // seconds of the game clock; 0 for everyone not in the box
     "Player_JerseyNum",
+    "Player_GoalsScored",
+    "Player_GoalsAssisted",
     "Player_LastName", // FNV-1 hash of the name; see FindNames
 };
-enum : size_t { PENALTY_SECONDS = STATS.size(), JERSEY, LAST_NAME, VARS };
+enum : size_t { PENALTY_SECONDS = STATS.size(), JERSEY, GOALS_SCORED, GOALS_ASSISTED, LAST_NAME, VARS };
 using Records = std::array<u64, VARS>;
 
 // The game's event log: a list of everything that happened in the game, kept for its box score.
@@ -214,6 +216,7 @@ std::atomic<bool> g_intermission{false};
 std::atomic<int> g_goalie_pulled{0}; // bit 0 home, bit 1 away
 std::atomic<int> g_short_handed{0};  // bit 0 home, bit 1 away: the other team is on a power play
 std::atomic<int> g_boxed[2]{}; // home, away: players in the penalty box who leave their team short
+Json g_scoring = Json::array();
 Json g_penalties = Json::array();       // every penalty of this match (g_mutex)
 std::atomic<u32> g_shown{0};            // counts how often the server started to show this match
 std::atomic<int> g_home_defends{0};     // +1: home defends the +z end, -1: the -z end, 0: not known
@@ -871,7 +874,39 @@ struct PenaltyReader {
         }
         g_boxed[0].store(boxed[0]);
         g_boxed[1].store(boxed[1]);
+        Json scoring = Json::array();
+        PlayerValues goals{}, assists{};
+        if (have_numbers && values.contains("score") &&
+            ReadPlayerValues(base, l, records[GOALS_SCORED], &goals) &&
+            ReadPlayerValues(base, l, records[GOALS_ASSISTED], &assists)) {
+            s32 totals[2]{}, helpers[2]{};
+            for (s32 i = 1; i < PLAYERS; ++i) {
+                if (goals[i] < 0 || goals[i] > 99 || assists[i] < 0 || assists[i] > 99) {
+                    scoring.clear();
+                    break;
+                }
+                if (!goals[i] && !assists[i]) {
+                    continue;
+                }
+                const s32 team = (i - 1) / PLAYERS_PER_TEAM;
+                totals[team] += goals[i];
+                helpers[team] += assists[i];
+                Json name;
+                if (const auto found = names.find(static_cast<u32>(hashes[i]));
+                    have_names && found != names.end()) {
+                    name = found->second;
+                }
+                scoring.push_back(Json::array({team, i - team * PLAYERS_PER_TEAM, number(i), name,
+                                               goals[i], assists[i]}));
+            }
+            for (int team = 0; team < 2; ++team) {
+                if (totals[team] != values["score"][team] || helpers[team] > 2 * totals[team]) {
+                    scoring.clear();
+                }
+            }
+        }
         std::lock_guard lock(g_mutex);
+        g_scoring = std::move(scoring);
         if (list.size() > g_penalties.size()) {
             LOG_INFO(NpHandler, "CrossCrease live: {} penalties so far", list.size());
         }
@@ -924,6 +959,7 @@ void StatsLoop(u64 base, const Layout* layout, Clock::time_point start) {
             g_boxed[1].store(0);
             {
                 std::lock_guard lock(g_mutex);
+                g_scoring = Json::array();
                 g_penalties = Json::array();
             }
             g_intermission.store(false);
@@ -1051,7 +1087,7 @@ void SendLoop(Clock::time_point start) {
     for (;;) {
         std::this_thread::sleep_for(wait);
         Batch batch;
-        Json penalties;
+        Json penalties, scoring;
         {
             std::lock_guard lock(g_mutex);
             if (g_batch.puck.empty()) {
@@ -1059,6 +1095,7 @@ void SendLoop(Clock::time_point start) {
                 continue;
             }
             penalties = g_penalties;
+            scoring = g_scoring;
             batch = std::move(g_batch);
             g_batch = Batch{};
             g_batch.period = batch.period;
@@ -1075,6 +1112,7 @@ void SendLoop(Clock::time_point start) {
                               {"ticks", batch.ticks}, {"homeDefends", batch.home_defends},
                               {"puck", batch.puck},   {"skaters", batch.skaters},
                               {"goals", batch.goals}, {"stats", batch.stats},
+                              {"scoring", scoring},
                               {"goalieFirst", true},  {"penalties", penalties},
                               {"box", batch.box}};
         // Texts come from the game's memory: anything that is not UTF-8 is replaced, never thrown.

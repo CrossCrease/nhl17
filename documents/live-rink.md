@@ -186,3 +186,18 @@ until 8:43). So when `Team_PPGoals` goes up, the reader drops the other team's m
 **Offside.** `Team_IsOffside` is 1 for the team that is offside while the linesman waits (delayed
 offside). `Team_OffsideNum` counts the whistles (seen going up on 2026-12-15). `Team_IcingNum` should do
 the same for icing; it was not seen going up yet.
+
+## 2026-12-15 - individual scoring (1.00)
+
+Compared the 81 signed integers in Player_GoalsScored and Player_GoalsAssisted with
+Team_Score in the offline named-variable recording (watch_vars.py, 51.59 s, away 1 to 2, slot 58 scored, 50 and 52 assisted).
+Indices here are absolute, starting at 1. Reject a snapshot when team totals disagree.
+The recordings establish counter changes only. Online reporting, player names and Action
+Tracker video export still need verification. No video is present in the position stream.
+
+In the 1.00 test profile, user/temp/<title ID>/replayPS4 contains Audio.replay and
+RenderLowFidelity.replay. The offline CrossCrease inspector found 12630 complete render
+records and 5 undecodable markers. Records start on 512-byte boundaries with RPLY,
+an LZ4 frame and YLPR. Decoded records include SkaterHome_ and SkaterAway_ tables.
+No decoded record started with a recognized MP4, WebM, RIFF or Ogg header. This is
+evidence of game state, not a verified way to export video. Keep raw files local.
