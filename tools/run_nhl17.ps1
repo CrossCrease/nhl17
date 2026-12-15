@@ -20,6 +20,10 @@ param(
     # it (720p for slower graphics cards).
     [ValidateSet('720p', '900p', '1080p', '1440p')][string]$Resolution = '900p',
     # Emulated display refresh. 120 lets offline gameplay run at 120 fps; online matches stay near 60.
+    [ValidateSet('default', 'off', 'fsr', 'sharp')][string]$Scaling = 'default',
+    [ValidateSet('paced', 'ready')][string]$Presentation,
+    [switch]$RecoverLateFlips,
+    [switch]$TimingLog,
     [ValidateSet(60, 120)][int]$FrameRate = 60
 )
 $ErrorActionPreference = 'Stop'
@@ -76,9 +80,14 @@ $config = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
 $config.GPU.readbacks_mode = 2
 $config.GPU.readback_linear_images_enabled = $true
 $config.GPU.vblank_frequency = $FrameRate
+if ($Scaling -ne 'default') {
+    $config.GPU.fsr_enabled = $Scaling -ne 'off'
+    $config.GPU.rcas_enabled = $Scaling -eq 'sharp'
+    if ($Scaling -eq 'sharp') { $config.GPU.rcas_attenuation = 867 }
+}
 $config.Vulkan.vkvalidation_enabled = [bool]$Validation
 $config.Vulkan.vkvalidation_sync_enabled = [bool]$Validation
-$config.Log.filter = if ($LogFilter) { $LogFilter } elseif ($ProfileScopes) { '*:warning Lib.VideoOut:info Render:info Render.Vulkan:info' } elseif ($FrameStats) { '*:warning Lib.VideoOut:info' } else { '*:warning' }
+$config.Log.filter = if ($LogFilter) { $LogFilter } elseif ($TimingLog) { '*:warning Lib.VideoOut:info Debug:info' } elseif ($ProfileScopes) { '*:warning Lib.VideoOut:info Render:info Render.Vulkan:info' } elseif ($FrameStats) { '*:warning Lib.VideoOut:info' } else { '*:warning' }
 $config | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $configPath
 $arguments = '--show-fps -g "' + $gamePath + '"'
 if ($BaseOnly) { $arguments += ' --ignore-game-patch' }
@@ -129,6 +138,12 @@ if ($Validation) {
 }
 if ($DisableOverlays) {
     $values.VK_LOADER_LAYERS_DISABLE = '~implicit~'
+}
+if ($Presentation) { $values.SHADPS4_PRESENT_TIMING = $Presentation.ToLowerInvariant() }
+if ($RecoverLateFlips -and $FrameRate -eq 120) { $values.SHADPS4_RECOVER_LATE_FLIPS = '1' }
+if ($TimingLog) {
+    $values.SHADPS4_LOG_FRAME_STATS = '1'
+    $values.SHADPS4_LOG_INPUT_LATENCY = '1'
 }
 $original = @{}
 try {
