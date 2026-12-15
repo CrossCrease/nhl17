@@ -154,6 +154,14 @@ private:
         VideoCore::ImageId image_id;
         VideoCore::TextureCache::ImageDesc desc;
     };
+    struct TextureKey {
+        AmdGpu::Image sharp{};
+        bool depth{};
+        bool array{};
+        bool storage{};
+        VideoCore::ImageViewInfo view{};
+    };
+    std::array<TextureKey, Shader::NUM_IMAGES> texture_keys{};
     std::array<ImageBinding, Shader::NUM_IMAGES> image_bindings;
     std::array<ImageBinding, AmdGpu::NUM_COLOR_BUFFERS> cb_descs;
     ImageBinding db_desc;

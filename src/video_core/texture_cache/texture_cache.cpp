@@ -643,38 +643,24 @@ ImageId TextureCache::FindImage(ImageDesc& desc, bool exact_fmt) {
 
     ASSERT(info.guest_address != 0);
 
-    SmallVector<ImageId, 8> image_ids;
-    ForEachImageInRegion(info.guest_address, info.guest_size,
-                         [&](ImageId image_id, Image& image) { image_ids.push_back(image_id); });
-
+    // Every exact match is registered on the first page, in the same order as the region walk.
     ImageId image_id{};
+    ForEachImageWithAddress(info.guest_address, [&](ImageId id, Image& image) {
+        const auto& cached = image.info;
+        if (cached.guest_address == info.guest_address && cached.guest_size == info.guest_size &&
+            cached.size == info.size && (cached.type == info.type || info.size == Extent3D{1, 1, 1}) &&
+            (!exact_fmt || cached.pixel_format == info.pixel_format) &&
+            IsVulkanFormatCompatible(cached.pixel_format, info.pixel_format)) {
+            image_id = id;
+        }
+    });
 
-    // Check for a perfect match first
-    for (const auto& cache_id : image_ids) {
-        auto& cache_image = slot_images[cache_id];
-        if (cache_image.info.guest_address != info.guest_address) {
-            continue;
-        }
-        if (cache_image.info.guest_size != info.guest_size) {
-            continue;
-        }
-        if (cache_image.info.size != info.size) {
-            continue;
-        }
-        if (!IsVulkanFormatCompatible(cache_image.info.pixel_format, info.pixel_format) ||
-            (cache_image.info.type != info.type && info.size != Extent3D{1, 1, 1})) {
-            continue;
-        }
-        if (exact_fmt && info.pixel_format != cache_image.info.pixel_format) {
-            continue;
-        }
-        image_id = cache_id;
-    }
-
-    // Try to resolve overlaps (if any)
     int view_mip{-1};
     int view_slice{-1};
     if (!image_id) {
+        SmallVector<ImageId, 8> image_ids;
+        ForEachImageInRegion(info.guest_address, info.guest_size,
+                             [&](ImageId id, Image&) { image_ids.push_back(id); });
         for (const auto& cache_id : image_ids) {
             view_mip = -1;
             view_slice = -1;

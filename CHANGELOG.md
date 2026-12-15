@@ -4,6 +4,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- Reduce texture lookup work and GPU readback stalls in play and real-time scenes.
+
 - Both 120 fps modes now target full refresh in real-time cutscenes and menus, including recovery when a frame misses its refresh.
 
 - Experimental 120 fps late frame recovery for offline play. A frame that just missed a refresh can complete before the next one. 60 fps keeps its existing timing.

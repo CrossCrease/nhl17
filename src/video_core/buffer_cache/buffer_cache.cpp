@@ -179,7 +179,8 @@ void BufferCache::ReadMemory(VAddr device_addr, u64 size, bool is_write, bool as
             memory_tracker->MarkRegionAsCpuModified(device_addr, size);
         }
     };
-    const bool use_snapshots = is_write && !async && !no_snapshot;
+    const bool single_page = size > 0 && size <= BYTES_PER_PAGE - (device_addr % BYTES_PER_PAGE);
+    const bool use_snapshots = !async && !no_snapshot && (is_write || single_page);
     const VAddr page_addr = Common::AlignDown(device_addr, BYTES_PER_PAGE);
     if (assume_locks) {
         // Already on the GPU thread: serve the fault here.
@@ -190,7 +191,9 @@ void BufferCache::ReadMemory(VAddr device_addr, u64 size, bool is_write, bool as
             if (PrepareSnapshotRead(device_addr, window_start, window_end, read)) {
                 WaitSnapshotRead(read);
                 if (CommitSnapshotRead(read, page_addr)) {
-                    memory_tracker->MarkRegionAsCpuModified(device_addr, size);
+                    if (is_write) {
+                        memory_tracker->MarkRegionAsCpuModified(device_addr, size);
+                    }
                     return;
                 }
             }
@@ -223,7 +226,9 @@ void BufferCache::ReadMemory(VAddr device_addr, u64 size, bool is_write, bool as
             liverpool->SendCommand<true>([&] {
                 committed = CommitSnapshotRead(read, page_addr);
                 if (committed) {
-                    memory_tracker->MarkRegionAsCpuModified(device_addr, size);
+                    if (is_write) {
+                        memory_tracker->MarkRegionAsCpuModified(device_addr, size);
+                    }
                 } else if (attempt + 1 == MaxAttempts) {
                     flush_request();
                 }
