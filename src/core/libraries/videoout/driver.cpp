@@ -460,6 +460,8 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
     Common::SetCurrentThreadName("shadPS4:PresentThread");
     Common::SetCurrentThreadRealtime(vblank_period);
 
+    const bool high_refresh = EmulatorSettings.GetVblankFrequency() == 120;
+    int flip_rate = 0;
     Common::AccurateTimer timer{vblank_period};
     const char* frame_stats_env = std::getenv("SHADPS4_LOG_FRAME_STATS");
     const bool log_frame_stats = frame_stats_env && std::string_view{frame_stats_env} == "1";
@@ -505,7 +507,7 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
                 longest_ms = std::max(longest_ms, frame_ms);
                 ++sample_frames;
                 const double target_ms = std::chrono::duration<double, std::milli>(
-                                             vblank_period * (main_port.flip_rate + 1))
+                                             vblank_period * (flip_rate + 1))
                                              .count();
                 sample_late_frames += frame_ms > target_ms * 1.5;
                 if (sample_ms >= 1000.0) {
@@ -527,7 +529,7 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
                         shortest_ms, longest_ms,
                         std::chrono::duration<double, std::milli>(now.time_since_epoch())
                             .count(),
-                        main_port.flip_rate, sample_late_frames, sample_empty_slots,
+                        flip_rate, sample_late_frames, sample_empty_slots,
                         worst_wakeup_ms, worst_present_ms, recording_syncs,
                         recorded_commands, direct_recordings);
                     sample_ms = 0.0;
@@ -552,7 +554,7 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
         const auto deadline = std::chrono::steady_clock::now() + wait;
         while (true) {
             if (!DebugState.IsGuestThreadsPaused()) {
-                if (missed_slot && main_port.flip_rate == 0) {
+                if (missed_slot && flip_rate == 0) {
                     if (const auto request = receive_request()) {
                         missed_slot = false;
                         complete_flip(request);
@@ -573,7 +575,7 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
 
     while (!token.stop_requested()) {
         timing = GetPresentTiming();
-        if (timing == PresentTiming::Vblank) {
+        if (timing == PresentTiming::Vblank && !missed_slot) {
             timer.Start();
         } else {
             timer.Start(wait_for_vblank);
@@ -606,12 +608,14 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
             continue;
         }
 
-        // Check if it's time to take a request.
+        const int requested_rate = main_port.flip_rate.load();
+        flip_rate = high_refresh && requested_rate == 1 ? 0 : requested_rate;
         auto& vblank_status = main_port.vblank_status;
-        if (vblank_status.count % (main_port.flip_rate + 1) == 0) {
+        if (vblank_status.count % (flip_rate + 1) == 0) {
             const auto request = receive_request();
             if (!request) {
-                missed_slot = recover && main_port.is_open && main_port.flip_rate == 0;
+                missed_slot = main_port.is_open && flip_rate == 0 &&
+                              (recover || (high_refresh && requested_rate == 1));
                 if (log_frame_stats && last_flip != std::chrono::steady_clock::time_point{}) {
                     ++sample_empty_slots;
                 }
