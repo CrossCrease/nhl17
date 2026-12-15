@@ -124,12 +124,65 @@ A delayed penalty seen in a CPU game (period 3, 06:24): `Team_DelayedPenaltiesWa
 and `Team_GoaliePulled` [1, 0] together; at the whistle both went back to 0, `Team_OnPowerPlay`
 became [1, 0], `Team_PenaltyMin` [0, 120]. The box score called it Slashing (Minor).
 
-What the penalty was for is not read yet. The game has the infraction names as bit flags
+What the penalty was for comes from the event log, see below. The game also has the infraction names as bit flags
 (BOARDING 0x1, CHARGING 0x2, CROSS_CHECKING 0x4, ELBOWING 0x8, FIGHTING 0x10, HIGH_STICKING 0x20,
 HOLDING 0x40, HOOKING 0x80, INSTIGATOR 0x100, INTERFERENCE 0x200, ROUGHING 0x400, SLASHING 0x800,
 TRIPPING 0x1000, ..., DELAY_OF_GAME 0x80000, TOO_MANY_MEN 0x200000, UNSPORTSMANLIKE 0x400000,
 INTERFERENCE_GOALIE 0x800000, ..., KNEEING 0x10000000) and severities (MINOR 1, MAJOR 2,
-MISCONDUCT 4, GAME_MISCONDUCT 8, PENALTY_SHOT 0x10, DOUBLE_MINOR 0x20), but no game variable holds
-the type (`PenaltyDetailString` has no text of its own; `Overlays_PenaltyCalled` is 0 between
-penalties) and searching memory for the values found no record. Next step: trace the code that
-writes "Slashing (Minor)" into the box score.
+MISCONDUCT 4, GAME_MISCONDUCT 8, PENALTY_SHOT 0x10, DOUBLE_MINOR 0x20), but no game variable holds the type.
+
+## Penalties, the penalty box, offside (2026-12-15)
+
+The report follows the CrossCrease live rink standard (version 2), the same for every game:
+`goalieFirst` (the first player of a team's list is its goalie unless `goaliePulled` is 1 for it),
+`penalties` (every penalty of the match so far, sent whole each time) and `box` (who sits in the
+penalty box and the seconds he has left).
+
+- `penalties` entry: `[ms, period, ticks, team, number, name, reason, minutes]`; name and reason are
+  null when not known.
+- `box` entry: `[ms, ticks, [[team, number, seconds], ...]]`, sent when somebody comes or goes, when a
+  period starts, or when the game's timer is more than a second off what a countdown with the game
+  clock would show (the "Penalty Time Scaling" rule and video replays can do that).
+
+**The event log.** The game writes everything that happens into a list, which its box score reads.
+The pointer at `0x44fd538` leads to the log object (vtable `0x3d003c0`); the first event is at +0xb0. An
+event: +0x08 next, +0x10 previous, +0x18 u16 type, +0x24 i16 period from 0, +0x26 i16 clock (seconds left,
+as the clock shows them).
+
+| Type | Event | Fields used |
+| --- | --- | --- |
+| 62 | penalty called | +0x2e u16 1 = the whistle comes later (delayed penalty), +0x30 u16 player, +0x34 u16 infraction, +0x36 u16 severity |
+| 67 | penalty whistle | its clock and period are the penalty's when the call was delayed |
+
+The reader does what the box score code does: it lists the 62 events; for a delayed one it takes the
+clock of the next 67. Player = team * 20 + slot; his place in the `Player_*` variables is
+1 + team * 40 + slot. Severity bits: 1 minor (2 min), 2 major (5), 4 misconduct (10), 8 game
+misconduct (10), 0x10 penalty shot (0), 0x20 double minor (4).
+
+Infractions 1-27: abuse of official, attempt to injure, boarding, charging, checking from behind,
+cross-checking, delay of game, diving, elbowing, fighting, instigator, game misconduct, goaltender
+interference, high-sticking, holding, holding the stick, hooking, interference, misconduct,
+obstruction (holding, hooking, tripping), roughing, slashing, spearing, tripping, unsportsmanlike.
+
+The offsets were read from the box score code (1.00 vaddr 0x26c8d30 and on) and checked in a running 1.00
+match: the list, its count (+0xa8) and the events' clocks. For 1.08 the same places are pointer
+`0x45a74b8` and vtable `0x3da4430`, found by matching the code around them; not checked in a running
+1.08 game.
+
+**The box online.** A penalized player's slot stays on the ice, frozen (see above). The number of
+players of a team in the box (timers of 5:00 or less, so no misconducts) now says how many frozen
+skaters to leave out, at most two, so a 5 on 3 and coincidental penalties are right too. Not checked
+in an online match yet.
+
+**Players.** `Player_PenaltySecondsRemaining`, `Player_JerseyNum` and `Player_LastName` are named
+variables like the team's, but int32[81]: index 0 unused, 1-40 home, 41-80 away. The last name is an
+FNV-1 hash; the text is found once per match in the game's table of hashed texts
+(`[u32 hash, u32 unused, char* text]` on the heap; a text counts only when it gives the hash again).
+
+**A power-play goal.** `Player_PenaltySecondsRemaining` keeps running to the end of the two minutes after a
+power-play goal has let the player out (NHL 17 1.00, 2026-12-15: goal at 9:22, `Team_OnPowerPlay` 0, timer
+until 8:43). So when `Team_PPGoals` goes up, the reader drops the other team's minor with the least time left.
+
+**Offside.** `Team_IsOffside` is 1 for the team that is offside while the linesman waits (delayed
+offside). `Team_OffsideNum` counts the whistles (seen going up on 2026-12-15). `Team_IcingNum` should do
+the same for icing; it was not seen going up yet.

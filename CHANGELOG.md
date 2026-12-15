@@ -6,6 +6,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 - Developer tool: `tools/run_nhl17_server.ps1 -BaseOnly` starts the base game (1.00) against a
   test server, so online modes can be tested on 1.00, the version most players run.
+- **Live rink: penalties, the penalty box and offside.** The runtime now reports every penalty with the player, his number, what it was for and the minutes; who sits in the penalty box and how long he has left; a delayed offside; a goalie pulled for an extra skater; and which dot is the goalie. Read from the game's own event log and player variables (`documents/live-rink.md`). Needs the server update that accepts the new fields first.
+- Live rink, online: with two players of a team in the penalty box (5 on 3), or one of each team, all of them now leave the ice, not just one.
 
 ## 0.4.19 — Less input lag, look for a match in F3, every stat on the live rink
 
