@@ -244,3 +244,21 @@ period goals at 11:45 and 3:37 aligned independently to scene times 291.747
 and 469.480 s. The offset drifted by about 17 seconds between them. The
 two saved windows contained 250 records apiece. A constant clock offset
 would have missed the second goal. No cross-process rendering test.
+
+## 2026-12-15 - replay model and pose mapping, PS4 1.00
+
+Offline inspection of RenderLowFidelity records found a row directory at
+the offset in the last four decoded bytes. Variable-length sizes describe
+the rows. Changes use literal bytes and skip/copy runs against a keyframe.
+Model labels have a session-dependent prefix. Match the suffix to the
+receiving model and its exact XYZ to field 8 of a numbered pose (zero-based).
+Retain receiver object references. Pose fields 10 and 11 are a count and
+a variable array with a two-byte header and 18 bytes per entry. Players
+also have a 48-byte field 12. The field meanings are still under study.
+
+CUSA04326 base game. In two offline AHL goal windows starting at records
+4814 and 10091, 16 actors matched per frame. Transferring to other frames
+in the same session (offsets -30 and +40) and decoding the result passed
+for ten frames each. The Boston/Anaheim recording failed the lineup check
+as expected. No cross-session playback verified. Do not enable this in
+a client or publish clips from this test.

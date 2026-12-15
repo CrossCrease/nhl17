@@ -4,6 +4,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- Document the offline replay pose mapping tests and playback limitations.
+
 - Document the verified replay scene timing and limits of automatic goal extraction.
 
 - Report skater and goalie box scores alongside goals and assists on the live rink.
