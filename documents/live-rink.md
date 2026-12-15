@@ -228,3 +228,19 @@ or blocked shots. Verify those in a penalty game. No 1.08 or online test.
 
 The Action Tracker clip still requires the game to display the event. No
 automatic background renderer or automatic public client upload is enabled.
+
+## 2026-12-15 - automatic local goal scene extraction, PS4 1.00
+
+The replayPS4 RenderLowFidelity file contains LZ4 frames bracketed by RPLY
+and YLPR. In decoded skater keyframes, the little-endian double at byte 6
+is time in seconds. The MD@ model label ending in -Puck has XYZ floats 47
+bytes after the beginning of that label. Compare X and Z in metres against
+report decimetres using the approach to the net. The local research reader
+checks the clock against a 30 Hz count across the entire scene. The raw
+records are session data. They stay out of public archives and releases.
+
+CUSA04326 base game, nhl17-new4 offline report and its replay. The first
+period goals at 11:45 and 3:37 aligned independently to scene times 291.747
+and 469.480 s. The offset drifted by about 17 seconds between them. The
+two saved windows contained 250 records apiece. A constant clock offset
+would have missed the second goal. No cross-process rendering test.
