@@ -2,7 +2,7 @@
 // launcher runs it for Play and for renaming an online ID:
 //
 //   crosscrease-nhl17 play -Game <eboot.bin> -DataDirectory <folder> [-ServerAddress <host>] [-OnlineId <id>] [-BaseOnly]
-//                          [-Resolution 720p|900p|1080p|1440p] [-FrameRate 60|120]
+//                          [-Resolution 720p|900p|1080p|1440p] [-FrameRate 60|120] [-Scaling default|off|fsr|sharp] [-Presentation paced|ready] [-RecoverLateFlips] [-TimingLog]
 //   crosscrease-nhl17 rename -OnlineId <id> -NewOnlineId <id> [-ServerAddress <host>]
 //
 // "play" does what tools\run_nhl17_online.ps1 (with run_nhl17.ps1) does for a player's data folder, and
@@ -41,7 +41,7 @@ namespace CrossCrease.Nhl17
     {
         static readonly Regex OnlineIdPattern = new Regex("^[a-zA-Z0-9_-]{3,16}$");
         static readonly Regex ServerPattern = new Regex("^[a-zA-Z0-9.:-]+$");
-        static readonly string[] Switches = { "BaseOnly", "AllowMultipleInstances" };
+        static readonly string[] Switches = { "BaseOnly", "AllowMultipleInstances", "TimingLog", "RecoverLateFlips" };
         static readonly UTF8Encoding Utf8 = new UTF8Encoding(false);
         static StreamWriter log;
 
@@ -52,7 +52,7 @@ namespace CrossCrease.Nhl17
             if (command == "rename") return Rename(args);
             if (command == "play") return Play(args);
             const string usage = "Usage:\n  crosscrease-nhl17 play -Game <eboot.bin> -DataDirectory <folder> [-ServerAddress <host>] [-OnlineId <id>] [-BaseOnly]\n" +
-                "                         [-Resolution 720p|900p|1080p|1440p] [-FrameRate 60|120]\n" +
+                "                         [-Resolution 720p|900p|1080p|1440p] [-FrameRate 60|120] [-Scaling default|off|fsr|sharp] [-Presentation paced|ready] [-RecoverLateFlips] [-TimingLog]\n" +
                 "  crosscrease-nhl17 rename -OnlineId <id> -NewOnlineId <id> [-ServerAddress <host>]";
             Console.Error.WriteLine(usage);
             return 2;
@@ -197,6 +197,12 @@ namespace CrossCrease.Nhl17
             if (Array.IndexOf(new[] { "720p", "900p", "1080p", "1440p" }, resolution) < 0) throw new Failure("Invalid resolution: " + resolution + " (use 720p, 900p, 1080p or 1440p).");
             string frameRateText = Option(options, "FrameRate") ?? "60";
             if (frameRateText != "60" && frameRateText != "120") throw new Failure("Invalid frame rate: " + frameRateText + " (use 60 or 120).");
+            string scaling = (Option(options, "Scaling") ?? "default").ToLowerInvariant();
+            if (Array.IndexOf(new[] { "default", "off", "fsr", "sharp" }, scaling) < 0) throw new Failure("Invalid scaling mode.");
+            string presentation = (Option(options, "Presentation") ?? "").ToLowerInvariant();
+            if (presentation != "" && presentation != "ready" && presentation != "paced") throw new Failure("Invalid presentation mode.");
+            bool recoverLateFlips = options.ContainsKey("RecoverLateFlips") && frameRateText == "120";
+            bool timingLog = options.ContainsKey("TimingLog");
             int frameRate = int.Parse(frameRateText, CultureInfo.InvariantCulture);
             string password = TakePassword(options);
 
@@ -218,7 +224,8 @@ namespace CrossCrease.Nhl17
             string gamePath = Path.GetFullPath(game);
             if (!File.Exists(gamePath) && !Directory.Exists(gamePath)) throw new Failure("The game was not found: " + gamePath);
             Log("Game " + gamePath + (baseOnly ? " (base game)" : "") + "; data " + dataPath + "; server " + server + "; online ID " + onlineId +
-                "; resolution " + resolution + "; frame rate " + frameRate);
+                "; resolution " + resolution + "; frame rate " + frameRate + "; scaling " + scaling +
+                "; presentation " + (presentation == "" ? "default" : presentation) + "; recover late flips " + recoverLateFlips + "; timing log " + timingLog);
 
             foreach (var running in Process.GetProcessesByName("shadPS4"))
             {
@@ -284,10 +291,17 @@ namespace CrossCrease.Nhl17
                 // stale memory, which drew dark streaks from players' hair and beards across heads and faces.
                 Section(config, "GPU")["readbacks_mode"] = 2;
                 Section(config, "GPU")["readback_linear_images_enabled"] = true;
-                Section(config, "GPU")["vblank_frequency"] = frameRate;
+                var gpu = Section(config, "GPU");
+                gpu["vblank_frequency"] = frameRate;
+                if (scaling != "default")
+                {
+                    gpu["fsr_enabled"] = scaling != "off";
+                    gpu["rcas_enabled"] = scaling == "sharp";
+                    if (scaling == "sharp") gpu["rcas_attenuation"] = 867;
+                }
                 Section(config, "Vulkan")["vkvalidation_enabled"] = false;
                 Section(config, "Vulkan")["vkvalidation_sync_enabled"] = false;
-                Section(config, "Log")["filter"] = "*:warning";
+                Section(config, "Log")["filter"] = timingLog ? "*:warning Lib.VideoOut:info Debug:info" : "*:warning";
                 WriteJson(configPath, config);
 
                 var users = ReadJson(usersPath);
@@ -327,6 +341,13 @@ namespace CrossCrease.Nhl17
                 environment["SHADPS4_SHADNET_PASSWORD"] = password != "" ? password : "local-only";
                 foreach (var name in new[] { "SHADPS4_LOG_FRAME_STATS", "SHADPS4_PROFILE_SCOPES", "SHADPS4_NET_CAPTURE_DIR", "CROSSCREASE_SETTING_PASSWORD" })
                     environment.Remove(name);
+                if (presentation != "") environment["SHADPS4_PRESENT_TIMING"] = presentation;
+                if (recoverLateFlips) environment["SHADPS4_RECOVER_LATE_FLIPS"] = "1";
+                if (timingLog)
+                {
+                    environment["SHADPS4_LOG_FRAME_STATS"] = "1";
+                    environment["SHADPS4_LOG_INPUT_LATENCY"] = "1";
+                }
                 password = "";
 
                 Log("Starting " + exe + " " + arguments);
@@ -342,6 +363,7 @@ namespace CrossCrease.Nhl17
                     Log("Game process " + process.Id + " started; waiting for it to close.");
                     process.WaitForExit();
                     foreach (var pump in pumps) pump.Join(5000);
+                    if (timingLog) SaveTimingLog(userPath, session, started);
                     int exitCode = process.ExitCode;
                     Log("Game closed with exit code 0x" + exitCode.ToString("x8", CultureInfo.InvariantCulture) + ".");
                     // The emulator writes user\log\crash.txt itself when it catches a crash. For a crash it
@@ -365,6 +387,24 @@ namespace CrossCrease.Nhl17
             }
             log.Dispose();
             return 0;
+        }
+
+        static void SaveTimingLog(string userPath, string session, DateTime started)
+        {
+            string source = Path.Combine(userPath, "log", "shad_log.txt");
+            try
+            {
+                if (!File.Exists(source) || File.GetLastWriteTime(source) < started) return;
+                var metrics = new Regex(@"(?:Frame stats: frames=|Frame pacing \(|Pad reads in 5 s:|Input latency summary over |Present timing (?:ready|paced):)");
+                using (var output = new StreamWriter(Path.Combine(session, "timing.log"), false, Utf8))
+                    foreach (var line in File.ReadLines(source))
+                    {
+                        var match = metrics.Match(line);
+                        if (match.Success) output.WriteLine(line.Substring(match.Index));
+                    }
+            }
+            catch (IOException ex) { Log("Could not save timing log: " + ex.Message); }
+            catch (UnauthorizedAccessException ex) { Log("Could not save timing log: " + ex.Message); }
         }
 
         // The base game cannot load a profile saved by the update, and its "Create New Profile" replaces

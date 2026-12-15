@@ -486,11 +486,80 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
     LOG_INFO(Lib_VideoOut, "Present timing: {}", PresentTimingName(GetPresentTiming()));
     u32 ticks_since_timing_log = 0;
     PresentTiming timing = GetPresentTiming();
+    const auto complete_flip = [&](const Request& request) {
+        const auto present_start = log_frame_stats
+                                       ? std::chrono::steady_clock::now()
+                                       : std::chrono::steady_clock::time_point{};
+        Flip(request);
+        FRAME_END;
+        if (log_frame_stats) {
+            const auto now = std::chrono::steady_clock::now();
+            worst_present_ms = std::max(
+                worst_present_ms,
+                std::chrono::duration<double, std::milli>(now - present_start).count());
+            if (last_flip != std::chrono::steady_clock::time_point{}) {
+                const double frame_ms =
+                    std::chrono::duration<double, std::milli>(now - last_flip).count();
+                sample_ms += frame_ms;
+                shortest_ms = std::min(shortest_ms, frame_ms);
+                longest_ms = std::max(longest_ms, frame_ms);
+                ++sample_frames;
+                const double target_ms = std::chrono::duration<double, std::milli>(
+                                             vblank_period * (main_port.flip_rate + 1))
+                                             .count();
+                sample_late_frames += frame_ms > target_ms * 1.5;
+                if (sample_ms >= 1000.0) {
+                    static Vulkan::Scheduler::RecordingStats last_recording{};
+                    const auto recording = presenter->GetRecordingStats();
+                    const u64 recording_syncs = recording.syncs - last_recording.syncs;
+                    const u64 recorded_commands =
+                        recording.commands - last_recording.commands;
+                    const u64 direct_recordings = recording.direct - last_recording.direct;
+                    last_recording = recording;
+                    LOG_INFO(
+                        Lib_VideoOut,
+                        "Frame stats: frames={} elapsed_ms={:.3f} fps={:.2f} "
+                        "min_ms={:.3f} max_ms={:.3f} at_ms={:.3f} flip_rate={} "
+                        "late_frames={} empty_slots={} wakeup_max_ms={:.3f} "
+                        "present_max_ms={:.3f} recording_syncs={} recorded_commands={} "
+                        "direct_recordings={}",
+                        sample_frames, sample_ms, sample_frames * 1000.0 / sample_ms,
+                        shortest_ms, longest_ms,
+                        std::chrono::duration<double, std::milli>(now.time_since_epoch())
+                            .count(),
+                        main_port.flip_rate, sample_late_frames, sample_empty_slots,
+                        worst_wakeup_ms, worst_present_ms, recording_syncs,
+                        recorded_commands, direct_recordings);
+                    sample_ms = 0.0;
+                    shortest_ms = std::numeric_limits<double>::max();
+                    longest_ms = 0.0;
+                    sample_frames = 0;
+                    sample_late_frames = 0;
+                    sample_empty_slots = 0;
+                    worst_wakeup_ms = 0.0;
+                    worst_present_ms = 0.0;
+                }
+            }
+            last_flip = now;
+        }
+    };
+    const char* recover_env = std::getenv("SHADPS4_RECOVER_LATE_FLIPS");
+    const bool recover = recover_env && std::string_view{recover_env} == "1" &&
+                         EmulatorSettings.GetVblankFrequency() == 120;
+    // A missed slot can take one late flip before the next tick. Vblank events stay on the timer.
+    bool missed_slot = false;
     const auto wait_for_vblank = [&](std::chrono::nanoseconds wait) {
         const auto deadline = std::chrono::steady_clock::now() + wait;
         while (true) {
             if (!DebugState.IsGuestThreadsPaused()) {
-                PresentReadyFrames(timing);
+                if (missed_slot && main_port.flip_rate == 0) {
+                    if (const auto request = receive_request()) {
+                        missed_slot = false;
+                        complete_flip(request);
+                    }
+                } else {
+                    PresentReadyFrames(timing);
+                }
             }
             const auto left = deadline - std::chrono::steady_clock::now();
             if (left <= std::chrono::nanoseconds::zero()) {
@@ -530,6 +599,7 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
                          -std::chrono::duration<double, std::milli>(timer.GetTotalWait()).count());
         }
 
+        missed_slot = false;
         if (DebugState.IsGuestThreadsPaused()) {
             DrawLastFrame();
             timer.End();
@@ -541,6 +611,7 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
         if (vblank_status.count % (main_port.flip_rate + 1) == 0) {
             const auto request = receive_request();
             if (!request) {
+                missed_slot = recover && main_port.is_open && main_port.flip_rate == 0;
                 if (log_frame_stats && last_flip != std::chrono::steady_clock::time_point{}) {
                     ++sample_empty_slots;
                 }
@@ -552,61 +623,7 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
                     }
                 }
             } else {
-                const auto present_start = log_frame_stats
-                                               ? std::chrono::steady_clock::now()
-                                               : std::chrono::steady_clock::time_point{};
-                Flip(request);
-                FRAME_END;
-                if (log_frame_stats) {
-                    const auto now = std::chrono::steady_clock::now();
-                    worst_present_ms = std::max(
-                        worst_present_ms,
-                        std::chrono::duration<double, std::milli>(now - present_start).count());
-                    if (last_flip != std::chrono::steady_clock::time_point{}) {
-                        const double frame_ms =
-                            std::chrono::duration<double, std::milli>(now - last_flip).count();
-                        sample_ms += frame_ms;
-                        shortest_ms = std::min(shortest_ms, frame_ms);
-                        longest_ms = std::max(longest_ms, frame_ms);
-                        ++sample_frames;
-                        const double target_ms = std::chrono::duration<double, std::milli>(
-                                                     vblank_period * (main_port.flip_rate + 1))
-                                                     .count();
-                        sample_late_frames += frame_ms > target_ms * 1.5;
-                        if (sample_ms >= 1000.0) {
-                            static Vulkan::Scheduler::RecordingStats last_recording{};
-                            const auto recording = presenter->GetRecordingStats();
-                            const u64 recording_syncs = recording.syncs - last_recording.syncs;
-                            const u64 recorded_commands =
-                                recording.commands - last_recording.commands;
-                            const u64 direct_recordings = recording.direct - last_recording.direct;
-                            last_recording = recording;
-                            LOG_INFO(
-                                Lib_VideoOut,
-                                "Frame stats: frames={} elapsed_ms={:.3f} fps={:.2f} "
-                                "min_ms={:.3f} max_ms={:.3f} at_ms={:.3f} flip_rate={} "
-                                "late_frames={} empty_slots={} wakeup_max_ms={:.3f} "
-                                "present_max_ms={:.3f} recording_syncs={} recorded_commands={} "
-                                "direct_recordings={}",
-                                sample_frames, sample_ms, sample_frames * 1000.0 / sample_ms,
-                                shortest_ms, longest_ms,
-                                std::chrono::duration<double, std::milli>(now.time_since_epoch())
-                                    .count(),
-                                main_port.flip_rate, sample_late_frames, sample_empty_slots,
-                                worst_wakeup_ms, worst_present_ms, recording_syncs,
-                                recorded_commands, direct_recordings);
-                            sample_ms = 0.0;
-                            shortest_ms = std::numeric_limits<double>::max();
-                            longest_ms = 0.0;
-                            sample_frames = 0;
-                            sample_late_frames = 0;
-                            sample_empty_slots = 0;
-                            worst_wakeup_ms = 0.0;
-                            worst_present_ms = 0.0;
-                        }
-                    }
-                    last_flip = now;
-                }
+                complete_flip(request);
             }
         }
 
