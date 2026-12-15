@@ -17,6 +17,10 @@ param(
     [switch]$BaseOnly,
     # Graphics options, passed to run_nhl17.ps1 (see there).
     [ValidateSet('720p', '900p', '1080p', '1440p')][string]$Resolution = '900p',
+    [ValidateSet('default', 'off', 'fsr', 'sharp')][string]$Scaling = 'default',
+    [ValidateSet('paced', 'ready')][string]$Presentation,
+    [switch]$RecoverLateFlips,
+    [switch]$TimingLog,
     [ValidateSet(60, 120)][int]$FrameRate = 60,
     # Developer testing: a second player on the same PC (needs its own runtime folder).
     [switch]$AllowMultipleInstances
@@ -90,8 +94,11 @@ try {
     $user.shadnet_enabled = $true
     $users | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $usersPath
     $env:SHADPS4_SHADNET_PASSWORD = $(if ($Password) { $Password } else { 'local-only' })
+    $presentArgs = @{}
+    if ($Presentation) { $presentArgs.Presentation = $Presentation }
     $process = & (Join-Path $scriptDirectory 'run_nhl17.ps1') -Game $Game -RuntimeDirectory $runtimePath -DataDirectory $dataPath `
         -Label 'online' -NetworkHostOverridesJson $hostOverrides -PatchFile $patchPath -BaseOnly:$BaseOnly `
+        -Scaling $Scaling -RecoverLateFlips:$RecoverLateFlips -TimingLog:$TimingLog @presentArgs `
         -Resolution $Resolution -FrameRate $FrameRate -AllowMultipleInstances:$AllowMultipleInstances
     Remove-Item Env:\SHADPS4_SHADNET_PASSWORD -ErrorAction SilentlyContinue
     $Password = ''

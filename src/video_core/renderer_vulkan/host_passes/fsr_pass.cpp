@@ -136,7 +136,9 @@ vk::ImageView FsrPass::Render(vk::CommandBuffer cmdbuf, vk::ImageView input,
         DebugState.is_using_fsr = false;
         return input;
     }
-    if (input_size.width >= output_size.width && input_size.height >= output_size.height) {
+    const bool sharpen_only = settings.use_rcas && input_size == output_size;
+    if (!sharpen_only && input_size.width >= output_size.width &&
+        input_size.height >= output_size.height) {
         DebugState.is_using_fsr = false;
         return input;
     }
@@ -172,6 +174,7 @@ vk::ImageView FsrPass::Render(vk::CommandBuffer cmdbuf, vk::ImageView input,
         .levelCount = 1,
         .layerCount = 1,
     };
+    const bool two_pass = settings.use_rcas && !sharpen_only;
     const std::array enter_barrier{
         vk::ImageMemoryBarrier2{
             .srcStageMask = vk::PipelineStageFlagBits2::eComputeShader,
@@ -180,7 +183,7 @@ vk::ImageView FsrPass::Render(vk::CommandBuffer cmdbuf, vk::ImageView input,
             .dstAccessMask = vk::AccessFlagBits2::eShaderWrite,
             .oldLayout = vk::ImageLayout::eUndefined,
             .newLayout = vk::ImageLayout::eGeneral,
-            .image = img.intermediary_image,
+            .image = two_pass ? img.intermediary_image : img.output_image,
             .subresourceRange = simple_subresource,
         },
     };
@@ -197,7 +200,7 @@ vk::ImageView FsrPass::Render(vk::CommandBuffer cmdbuf, vk::ImageView input,
                (AF1)height);
     consts.Sample[0] = hdr && !settings.use_rcas ? 1 : 0;
 
-    if (settings.use_rcas) {
+    if (two_pass) {
 
         { // easu
             std::array<vk::DescriptorImageInfo, 3> img_info{{
@@ -319,7 +322,11 @@ vk::ImageView FsrPass::Render(vk::CommandBuffer cmdbuf, vk::ImageView input,
         }
 
     } else {
-        // only easu
+        if (sharpen_only) {
+            consts = {};
+            FsrRcasCon(reinterpret_cast<AU1*>(&consts.Const0), settings.rcas_attenuation);
+            consts.Sample[0] = hdr ? 1 : 0;
+        }
         std::array<vk::DescriptorImageInfo, 3> img_info{{
             {
                 .imageView = input,
@@ -355,7 +362,8 @@ vk::ImageView FsrPass::Render(vk::CommandBuffer cmdbuf, vk::ImageView input,
             },
         }};
 
-        cmdbuf.bindPipeline(vk::PipelineBindPoint::eCompute, easu_pipeline.get());
+        cmdbuf.bindPipeline(vk::PipelineBindPoint::eCompute,
+                            sharpen_only ? rcas_pipeline.get() : easu_pipeline.get());
         cmdbuf.pushDescriptorSetKHR(vk::PipelineBindPoint::eCompute, pipeline_layout.get(), 0,
                                     set_writes);
         cmdbuf.pushConstants(pipeline_layout.get(), vk::ShaderStageFlagBits::eCompute, 0,
