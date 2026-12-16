@@ -13,48 +13,49 @@
 namespace Common::Log {
 static constexpr unsigned long long UNLIMITED_SIZE = 0;
 
-/*
- * Trivial file sink with two files as target : main and session
- */
 class LogFileSink final : public spdlog::sinks::base_sink<std::mutex> {
 public:
-    explicit LogFileSink(const spdlog::filename_t& main_filename, bool truncate = false,
-                         unsigned long long size_limit = UNLIMITED_SIZE)
-        : _size_limit{size_limit} {
-        main_file_helper_.open(main_filename, truncate);
+    LogFileSink(const spdlog::filename_t& filename, std::string_view header) {
+        if (!header.empty()) {
+            header_.append(header.data(), header.data() + header.size());
+        }
+        file_.open(filename, false);
+        WriteHeader();
     }
 
-    spdlog::details::file_helper main_file_helper_;
-    spdlog::details::file_helper session_file_helper_;
-
-    unsigned long long _size_limit;
-
-    /// Opens the per-game log file. Takes the sink's lock: the flush thread may be writing the
-    /// files out at the same time.
-    void OpenSession(const spdlog::filename_t& filename, bool truncate) {
+    void OpenSession(unsigned long long limit, bool append) {
         std::lock_guard lock{this->mutex_};
-        session_file_helper_.open(filename, truncate);
+        if (!append) {
+            file_.reopen(true);
+            WriteHeader();
+        }
+        limit_ = limit;
+        size_ = 0;
     }
 
 protected:
     void sink_it_(const spdlog::details::log_msg& msg) override {
-        spdlog::memory_buf_t formatted;
-        this->formatter_->format(msg, formatted);
-
-        if (session_file_helper_.filename().empty()) {
-            // always log in the main file, it shouldnt be too big
-            main_file_helper_.write(formatted);
-        } else if (_current_size < _size_limit || msg.log_level == spdlog::level::critical) {
-            session_file_helper_.write(formatted);
-            _current_size += formatted.size();
+        if (limit_ == UNLIMITED_SIZE || size_ < limit_ || msg.log_level == spdlog::level::critical) {
+            spdlog::memory_buf_t formatted;
+            this->formatter_->format(msg, formatted);
+            file_.write(formatted);
+            size_ += formatted.size();
         }
     }
 
     void flush_() override {
-        main_file_helper_.flush();
-        session_file_helper_.flush();
+        file_.flush();
     }
 
-    unsigned long long _current_size = 0;
+private:
+    void WriteHeader() {
+        file_.write(header_);
+        file_.flush();
+    }
+
+    spdlog::details::file_helper file_;
+    spdlog::memory_buf_t header_;
+    unsigned long long limit_ = UNLIMITED_SIZE;
+    unsigned long long size_ = 0;
 };
 } // namespace Common::Log

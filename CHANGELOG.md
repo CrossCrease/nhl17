@@ -12,6 +12,9 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 - Developer tool: `tools/run_nhl17_server.ps1 -BaseOnly` starts the base game (1.00) against a
   test server, so online modes can be tested on 1.00, the version most players run.
+
+- CrossCrease writes startup and game diagnostics to `user/log/nhl17_log.txt` with CPU and GPU models even when info messages are filtered.
+
 - Experimental 120 fps late frame recovery for offline play. A frame that just missed a refresh can complete before the next one. The existing 60 and 120 fps choices keep their timing.
 - Optional RCAS sharpening at matching output resolution, including 900p scenes displayed at 1080p. Fixed the Vulkan output transition for FSR without sharpening. Added launch options for filtering, low-latency presentation and local frame and controller timing summaries.
 

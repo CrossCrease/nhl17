@@ -11,6 +11,7 @@
 #include <SDL3/SDL_messagebox.h>
 #include <fmt/format.h>
 #include <fmt/ranges.h>
+#include <hwinfo/hwinfo.h>
 
 #include "common/arch.h"
 #include "common/key_manager.h"
@@ -31,6 +32,28 @@
 #elif defined(__APPLE__)
 #include <sys/sysctl.h>
 #endif
+
+static std::string HardwareHeader() {
+    const auto models = [](auto query, auto model) {
+        std::string names;
+        try {
+            for (const auto& device : query()) {
+                const auto& name = model(device);
+                if (!name.empty()) {
+                    if (!names.empty()) {
+                        names += ", ";
+                    }
+                    names += name;
+                }
+            }
+        } catch (const std::exception&) {
+        }
+        return names.empty() ? std::string{"unavailable"} : names;
+    };
+    return fmt::format("CPU: {}\nGPU: {}\n",
+                       models(hwinfo::getAllCPUs, [](const auto& cpu) { return cpu.modelName(); }),
+                       models(hwinfo::getAllGPUs, [](const auto& gpu) { return gpu.name(); }));
+}
 
 int main(int argc, char* argv[]) {
 #ifdef _WIN32
@@ -149,7 +172,7 @@ int main(int argc, char* argv[]) {
         Core::Debugger::WaitForPid(*waitPid);
 
     // Initialize main log with default config
-    Common::Log::Setup("shadps4.log");
+    Common::Log::Setup(Common::FS::LOG_FILE, HardwareHeader());
 
     LOG_INFO(Debug, "Run: {}", fmt::join(std::span(argv, argc), " "));
 

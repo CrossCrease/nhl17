@@ -128,7 +128,7 @@ static auto UpdateColorLevels(T sink) {
     return sink;
 }
 
-void Setup(std::string_view shadps4_filename) {
+void Setup(std::string_view filename, std::string_view header) {
     static std::once_flag already_registered;
 
     std::call_once(already_registered, []() {
@@ -161,8 +161,7 @@ void Setup(std::string_view shadps4_filename) {
     // Setup file
 
     g_shad_file_sink = std::make_shared<LogFileSink>(
-        (GetUserPath(Common::FS::PathType::LogDir) / shadps4_filename).string(), false,
-        EmulatorSettings.GetLogSizeLimit());
+        (GetUserPath(Common::FS::PathType::LogDir) / filename).string(), header);
     g_shad_file_sink->set_pattern("%^%v%$");
 
     UpdateSinks();
@@ -172,15 +171,13 @@ void Setup(std::string_view shadps4_filename) {
     }
 }
 
-void Switch(std::string_view game_filename, bool append_log) {
+void Switch(bool append_log) {
     UpdateSinks();
     UpdateLogLevels(EmulatorSettings.GetLogFilter());
     UpdateLogFlushLevel(EmulatorSettings.GetLogFlushLevel());
 
-    g_shad_file_sink->_size_limit = EmulatorSettings.GetLogSizeLimit();
-    g_shad_file_sink->OpenSession(
-        (GetUserPath(Common::FS::PathType::LogDir) / game_filename).string(),
-        !(append_log || EmulatorSettings.IsLogAppend()));
+    g_shad_file_sink->OpenSession(EmulatorSettings.GetLogSizeLimit(),
+                                  append_log || EmulatorSettings.IsLogAppend());
 }
 
 void Shutdown() {

@@ -375,7 +375,7 @@ namespace CrossCrease.Nhl17
                         Directory.CreateDirectory(Path.GetDirectoryName(crashFile));
                         File.WriteAllText(crashFile, string.Join("\n", new[] {
                             "format=1", "kind=exit", "code=0x" + exitCode.ToString("x8", CultureInfo.InvariantCulture), "address=",
-                            "time=" + DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture), "log=shad_log.txt" }) + "\n");
+                            "time=" + DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture), "log=nhl17_log.txt" }) + "\n");
                     }
                 }
             }
@@ -391,7 +391,7 @@ namespace CrossCrease.Nhl17
 
         static void SaveTimingLog(string userPath, string session, DateTime started)
         {
-            string source = Path.Combine(userPath, "log", "shad_log.txt");
+            string source = Path.Combine(userPath, "log", "nhl17_log.txt");
             try
             {
                 if (!File.Exists(source) || File.GetLastWriteTime(source) < started) return;
