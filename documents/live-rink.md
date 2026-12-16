@@ -467,3 +467,34 @@ timing intervals overlapping 32 local HTTP uploads of a saved
 FPS. The other gameplay intervals averaged 59.72 and 59.69 FPS.
 The comparison is observational. The score was 0–0 through overtime.
 The run did not measure encoding a fresh online goal or WAN delivery.
+
+### 2026-12-16 — Native video from a private Online Versus match
+
+NHL 17 1.00 recorded five Detroit goals against Anaheim. A fresh extraction
+from each client's saved replay yielded five 250-record scenes with
+independent puck alignment. The first client reported 10:43 where the
+second reported 10:44. Match on the source client's clock first, then
+require a unique matching puck trail and period before linking across
+clients. Never round the clock and assume two goals are identical.
+
+One delta at physical index 123 decoded at tick 131 against its own key.
+Both indices are relative to the selected 170-record window. In a separate
+receiver, physical index 28 belonged at tick 41. Reorder for decoding only
+when a single permutation passes the complete 30 Hz clock check. Preserve
+each physical index and allocation when encoding for the receiver.
+
+At the circular boundary, records continued at zero and in a separate
+overflow area. Following both cursors with the recorded key positions and
+delta timestamps recovered the 6:05 goal. Later windows contained a run of
+displaced deltas in overflow. Require one matching run and full decode
+before accepting a scene. These were observed layouts in this match.
+Other matches may differ. No synthesized motion or replacement frames.
+
+An isolated base-game CPU match rendered the 16:20 goal using a different
+period's event. Cache checks saw 93 mapped slots and no originals. The
+private HTTP inbox accepted 5,812,322 bytes. Two more sessions delivered
+14:20 and 17:42. The first two clips show different plays by number 51.
+Local website archive checks returned partial MP4 data for all three.
+The website preview played a clip alongside the rink. Rendering happened
+after capture and took minutes waiting for compatible events. This does
+not measure real-time delivery, remote transport or player impact.

@@ -4,6 +4,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- Document recovery and private rendering of native Online Versus goals.
+
 - Record bench mapping checks and local upload timing during online play.
 
 - Record automatic cross-period replay selection, cache checks and local playback verification.
