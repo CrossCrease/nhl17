@@ -441,3 +441,29 @@ The opposite-end 4:01 source remained blocked. Even with 34 skaters
 observed, one required home skater had no active pose in the catalog.
 The test used an already running worker and a saved source recording.
 Live online transfer and unattended coverage of all goals remain open.
+
+### 2026-12-16 — Bench mapping and online upload timing
+
+On NHL 17 1.00, a seated pose stores X and Z in the first eight bytes
+of field 9. Matching those bytes to the named model at offsets 16 and
+24 of field 0 gave the same pose index as active play for all 34
+observed skaters in one offline receiver. Require unique matches over
+at least three distinct timestamps spanning five seconds. Check roster
+and rig compatibility before carrying the source motion into the local
+slot. This resolved SkaterHome_7 at slot 338 in that session and let
+the 4:01 source pass preparation. Slot numbers are session evidence,
+never constants. Playback quality for this case still needs inspection.
+
+With Detroit's goalie pulled in a private online match, the goalie had
+a short bench pose and a sixth skater could be active. A sampled check
+mapped 145 of 146 selected frames without the active home goalie and
+rejected one unsupported strength. This checks role sets only.
+
+Two 720p base clients on one RTX 5090 played through regulation and
+overtime on a local server. During the monitored interval through the
+end of overtime, 60 Hz gameplay averaged 59.73 and 59.71 FPS. During
+timing intervals overlapping 32 local HTTP uploads of a saved
+4,061,072-byte native goal video the clients averaged 59.98 and 60.00
+FPS. The other gameplay intervals averaged 59.72 and 59.69 FPS.
+The comparison is observational. The score was 0–0 through overtime.
+The run did not measure encoding a fresh online goal or WAN delivery.

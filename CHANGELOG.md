@@ -4,6 +4,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- Record bench mapping checks and local upload timing during online play.
+
 - Record automatic cross-period replay selection, cache checks and local playback verification.
 
 - Document offline Action Tracker receiver validation and gameplay timing with concurrent rendering and local clip delivery.
