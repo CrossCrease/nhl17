@@ -6,6 +6,16 @@ SPDX-License-Identifier: GPL-2.0-or-later
 
 # CrossCrease NHL 17
 
+### CrossCreaseNet team challenges (development branch)
+
+On base game 1.00, open **F3**, hover over a friend and choose **VS**.
+When both players and the dedicated server support team challenges, choose
+**Online Team Play** or **EASHL Drop-In**. After acceptance, both players
+close F3 and follow the on-screen search prompt. The OTP menu calls the
+button **Ranked OTP Quick Match**, but these invited games are unranked.
+For Drop-In choose **Play Drop-In**, **Solo Quick Match** and a position.
+Use **Cancel** in F3 to withdraw. The two friends play opposing sides.
+
 CrossCrease NHL 17 is the runtime that lets you play **NHL 17 (PlayStation 4)** on Windows as part of [CrossCrease](https://github.com/CrossCrease). It is a fork of the [shadPS4](https://github.com/shadps4-emu/shadPS4) emulator with compatibility, performance and online work for NHL 17, plus the scripts that start the game the supported way.
 
 This is **not** an official shadPS4 release. Please report problems with this build to CrossCrease, not to the shadPS4 project. The original shadPS4 README is kept in [README.shadPS4.md](README.shadPS4.md).

@@ -4,6 +4,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- CrossCreaseNet offers Online Team Play and EASHL Drop-In challenges for compatible base-game friends through F3.
+
 - Developer tool: `tools/run_nhl17_server.ps1 -BaseOnly` starts the base game (1.00) against a
   test server, so online modes can be tested on 1.00, the version most players run.
 - Experimental 120 fps late frame recovery for offline play. A frame that just missed a refresh can complete before the next one. The existing 60 and 120 fps choices keep their timing.

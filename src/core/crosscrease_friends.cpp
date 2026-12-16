@@ -69,6 +69,9 @@ void Start() {
     CrossCrease::FriendsPanel::Host host;
     host.game = "nhl17";
     host.modes = {{"versus", "Online Versus"}}; // NHL 17 has one Online Versus mode
+    host.team_invites = {
+        {"otp", "Online Team Play", "Unranked invite. Open Online Team Play > Ranked OTP Quick Match."},
+        {"dropin", "EASHL Drop-In", "Unranked invite. EASHL > Play Drop-In > Solo Quick Match."}};
     host.post = Post;
     host.capture_changed = CaptureChanged;
     host.log = [](const std::string& line) { LOG_INFO(Lib_NpManager, "{}", line); };
