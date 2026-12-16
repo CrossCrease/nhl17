@@ -4,6 +4,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- Test deterministic CPU math on Windows for mixed Intel and AMD matches in NHL 17 1.00.
+
 - CrossCrease writes startup and game diagnostics to `user/log/nhl17_log.txt` with CPU and GPU models even when info messages are filtered.
 
 - Experimental 120 fps late frame recovery for offline play. A frame that just missed a refresh can complete before the next one. The existing 60 and 120 fps choices keep their timing.
@@ -11,6 +13,10 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 - **Live rink: penalties, the penalty box and offside.** The runtime now reports every penalty with the player, his number, what it was for and the minutes; who sits in the penalty box and how long he has left; a delayed offside; a goalie pulled for an extra skater; and which dot is the goalie. Read from the game's own event log and player variables (`documents/live-rink.md`). Needs the server update that accepts the new fields first.
 - Live rink, online: with two players of a team in the penalty box (5 on 3), or one of each team, all of them now leave the ice, not just one.
+
+## 0.4.20-sync.1 - Intel and AMD online sync test
+
+- Both players should select this test runtime and turn off the game update. Match synchronization still needs a two-PC test.
 
 ## 0.4.19 — Less input lag, look for a match in F3, every stat on the live rink
 

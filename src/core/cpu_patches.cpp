@@ -1548,7 +1548,8 @@ bool WritesRegister(const DecodedCodeInstruction& decoded, ZydisRegister reg) {
 
 std::optional<std::vector<uintptr_t>> ResolveBoundedJumpTable(
     const DecodedFunction& function, uintptr_t branch_address, uintptr_t function_start,
-    uintptr_t function_end, uintptr_t segment_start, uintptr_t segment_end) {
+    uintptr_t function_end, uintptr_t segment_start, uintptr_t segment_end,
+    bool scheduled) {
     const auto branch = function.instructions.find(branch_address);
     if (branch == function.instructions.end() ||
         branch->second.instruction.mnemonic != ZYDIS_MNEMONIC_JMP ||
@@ -1567,7 +1568,23 @@ std::optional<std::vector<uintptr_t>> ResolveBoundedJumpTable(
                    : function.instructions.end();
     };
 
-    constexpr size_t MaxInterveningInstructions = 4;
+    if (scheduled) {
+        const auto pop = previous_contiguous(branch);
+        if (pop != function.instructions.end() &&
+            pop->second.instruction.mnemonic == ZYDIS_MNEMONIC_POP &&
+            pop->second.operands[0].type == ZYDIS_OPERAND_TYPE_REGISTER &&
+            pop->second.operands[0].reg.value == ZYDIS_REGISTER_RBP &&
+            !function.branch_targets.contains(branch_address)) {
+            const auto prior = previous_contiguous(pop);
+            if (prior != function.instructions.end() &&
+                prior->second.instruction.mnemonic == ZYDIS_MNEMONIC_POP) {
+                // A tail call after restoring the frame has no in-function successors.
+                return std::vector<uintptr_t>{};
+            }
+        }
+    }
+
+    const size_t MaxInterveningInstructions = scheduled ? 256 : 4;
     auto add = function.instructions.end();
     auto pattern_cursor = branch;
     for (size_t count = 0; count <= MaxInterveningInstructions; ++count) {
@@ -1583,7 +1600,9 @@ std::optional<std::vector<uintptr_t>> ResolveBoundedJumpTable(
             add = candidate;
             break;
         }
-        if (WritesRegister(decoded, target_reg) || IsControlFlowTerminator(decoded.instruction)) {
+        if (WritesRegister(decoded, target_reg) || IsControlFlowTerminator(decoded.instruction) ||
+            (scheduled && (decoded.instruction.meta.category == ZYDIS_CATEGORY_CALL ||
+                           decoded.instruction.meta.category == ZYDIS_CATEGORY_COND_BR))) {
             return std::nullopt;
         }
         pattern_cursor = candidate;
@@ -1593,7 +1612,19 @@ std::optional<std::vector<uintptr_t>> ResolveBoundedJumpTable(
     }
     const ZydisRegister table_reg = add->second.operands[1].reg.value;
 
-    const auto load = previous_contiguous(add);
+    auto load = previous_contiguous(add);
+    if (scheduled) {
+        while (load != function.instructions.end() &&
+               !WritesRegister(load->second, target_reg)) {
+            if (branch_address - load->first > 4096 || WritesRegister(load->second, table_reg) ||
+                IsControlFlowTerminator(load->second.instruction) ||
+                load->second.instruction.meta.category == ZYDIS_CATEGORY_COND_BR ||
+                load->second.instruction.meta.category == ZYDIS_CATEGORY_CALL) {
+                return std::nullopt;
+            }
+            load = previous_contiguous(load);
+        }
+    }
     if (load == function.instructions.end() ||
         load->second.instruction.mnemonic != ZYDIS_MNEMONIC_MOVSXD ||
         load->second.operands[0].type != ZYDIS_OPERAND_TYPE_REGISTER ||
@@ -1605,12 +1636,69 @@ std::optional<std::vector<uintptr_t>> ResolveBoundedJumpTable(
         return std::nullopt;
     }
     const ZydisRegister index_reg = load->second.operands[1].mem.index;
+    const auto matches_index = [&](auto cmp, ZydisRegister index) {
+        const auto compared = cmp->second.operands[0].reg.value;
+        if (IsSameRegister(compared, index)) {
+            return true;
+        }
+        const auto copy = previous_contiguous(cmp);
+        return scheduled && copy != function.instructions.end() &&
+               copy->second.instruction.mnemonic == ZYDIS_MNEMONIC_MOV &&
+               copy->second.operands[0].type == ZYDIS_OPERAND_TYPE_REGISTER &&
+               copy->second.operands[1].type == ZYDIS_OPERAND_TYPE_REGISTER &&
+               IsSameRegister(copy->second.operands[0].reg.value, index) &&
+               IsSameRegister(copy->second.operands[1].reg.value, compared);
+    };
 
     constexpr size_t MaxPatternInstructions = 64;
     std::optional<size_t> table_size;
     std::optional<uintptr_t> guarded_path_start;
     auto cursor = load;
-    for (size_t count = 0; count < MaxPatternInstructions; ++count) {
+    // A compiler can branch into the dispatch block after checking the index elsewhere.
+    if (scheduled) {
+        auto dispatch = load;
+        while (dispatch != function.instructions.end() &&
+               !WritesRegister(dispatch->second, table_reg)) {
+            dispatch = previous_contiguous(dispatch);
+        }
+        if (dispatch != function.instructions.end() &&
+            dispatch->second.instruction.mnemonic == ZYDIS_MNEMONIC_LEA) {
+            for (const auto& [address, inst] : function.instructions) {
+                if (inst.instruction.mnemonic != ZYDIS_MNEMONIC_JBE ||
+                    GetRelativeTarget(inst) != dispatch->first) {
+                    continue;
+                }
+                auto guard = function.instructions.find(address);
+                auto index = index_reg;
+                for (int step = 0; step < 8; ++step) {
+                    guard = previous_contiguous(guard);
+                    if (guard == function.instructions.end()) {
+                        break;
+                    }
+                    const auto& op = guard->second;
+                    if (op.instruction.mnemonic == ZYDIS_MNEMONIC_CMP &&
+                        op.operands[0].type == ZYDIS_OPERAND_TYPE_REGISTER &&
+                        op.operands[1].type == ZYDIS_OPERAND_TYPE_IMMEDIATE) {
+                        if (matches_index(guard, index) && op.operands[1].imm.value.u < 4096) {
+                            table_size = op.operands[1].imm.value.u + 1;
+                            guarded_path_start = dispatch->first + dispatch->second.instruction.length;
+                        }
+                        break;
+                    }
+                    if (op.instruction.mnemonic != ZYDIS_MNEMONIC_MOV) {
+                        break;
+                    }
+                    if (WritesRegister(op, index)) {
+                        if (op.operands[1].type != ZYDIS_OPERAND_TYPE_REGISTER) {
+                            break;
+                        }
+                        index = op.operands[1].reg.value;
+                    }
+                }
+            }
+        }
+    }
+    for (size_t count = 0; !table_size && count < MaxPatternInstructions; ++count) {
         cursor = previous_contiguous(cursor);
         if (cursor == function.instructions.end()) {
             break;
@@ -1618,10 +1706,19 @@ std::optional<std::vector<uintptr_t>> ResolveBoundedJumpTable(
         const auto& decoded = cursor->second;
         if (decoded.instruction.mnemonic == ZYDIS_MNEMONIC_CMP &&
             decoded.operands[0].type == ZYDIS_OPERAND_TYPE_REGISTER &&
-            IsSameRegister(decoded.operands[0].reg.value, index_reg) &&
+            matches_index(cursor, index_reg) &&
             decoded.operands[1].type == ZYDIS_OPERAND_TYPE_IMMEDIATE) {
             const uintptr_t next_address = decoded.address + decoded.instruction.length;
-            const auto bounds_branch = function.instructions.find(next_address);
+            auto bounds_branch = function.instructions.find(next_address);
+            while (scheduled && bounds_branch != function.instructions.end()) {
+                const auto& op = bounds_branch->second;
+                if ((op.instruction.mnemonic != ZYDIS_MNEMONIC_MOV &&
+                     op.instruction.mnemonic != ZYDIS_MNEMONIC_VMOVAPS) ||
+                    WritesRegister(op, index_reg)) {
+                    break;
+                }
+                bounds_branch = function.instructions.find(op.address + op.instruction.length);
+            }
             if (bounds_branch == function.instructions.end()) {
                 return std::nullopt;
             }
@@ -1638,7 +1735,7 @@ std::optional<std::vector<uintptr_t>> ResolveBoundedJumpTable(
             } else {
                 return std::nullopt;
             }
-            guarded_path_start = next_address + bounds_branch->second.instruction.length;
+            guarded_path_start = bounds_branch->first + bounds_branch->second.instruction.length;
             break;
         }
         if (WritesRegister(decoded, index_reg)) {
@@ -1654,11 +1751,20 @@ std::optional<std::vector<uintptr_t>> ResolveBoundedJumpTable(
         return std::nullopt;
     }
 
+    auto base_reg = table_reg;
+    const auto copy = previous_contiguous(load);
+    if (scheduled && copy != function.instructions.end() &&
+        copy->second.instruction.mnemonic == ZYDIS_MNEMONIC_MOV &&
+        copy->second.operands[0].type == ZYDIS_OPERAND_TYPE_REGISTER &&
+        copy->second.operands[1].type == ZYDIS_OPERAND_TYPE_REGISTER &&
+        IsSameRegister(copy->second.operands[0].reg.value, table_reg)) {
+        base_reg = copy->second.operands[1].reg.value;
+    }
     const auto decode_table_address =
-        [table_reg](const DecodedCodeInstruction& decoded) -> std::optional<uintptr_t> {
+        [base_reg](const DecodedCodeInstruction& decoded) -> std::optional<uintptr_t> {
         if (decoded.instruction.mnemonic != ZYDIS_MNEMONIC_LEA ||
             decoded.operands[0].type != ZYDIS_OPERAND_TYPE_REGISTER ||
-            !IsSameRegister(decoded.operands[0].reg.value, table_reg) ||
+            !IsSameRegister(decoded.operands[0].reg.value, base_reg) ||
             decoded.operands[1].type != ZYDIS_OPERAND_TYPE_MEMORY) {
             return std::nullopt;
         }
@@ -1677,7 +1783,7 @@ std::optional<std::vector<uintptr_t>> ResolveBoundedJumpTable(
         if (cursor == function.instructions.end()) {
             break;
         }
-        if (!WritesRegister(cursor->second, table_reg)) {
+        if (!WritesRegister(cursor->second, base_reg)) {
             continue;
         }
         if (const auto address = decode_table_address(cursor->second)) {
@@ -1737,7 +1843,7 @@ std::optional<std::vector<uintptr_t>> ResolveBoundedJumpTable(
 }
 
 DecodedFunction DecodeFunction(uintptr_t function_start, uintptr_t function_end,
-                               uintptr_t segment_start, uintptr_t segment_end) {
+                               uintptr_t segment_start, uintptr_t segment_end, bool scheduled) {
     DecodedFunction function;
     std::vector<uintptr_t> blocks{function_start};
     std::unordered_set<uintptr_t> visited;
@@ -1792,8 +1898,9 @@ DecodedFunction DecodeFunction(uintptr_t function_start, uintptr_t function_end,
             if (resolved_indirect_branches.contains(branch_address)) {
                 continue;
             }
-            const auto targets = ResolveBoundedJumpTable(function, branch_address, function_start,
-                                                         function_end, segment_start, segment_end);
+            const auto targets = ResolveBoundedJumpTable(
+                function, branch_address, function_start, function_end, segment_start, segment_end,
+                scheduled);
             if (!targets) {
                 continue;
             }
@@ -1991,6 +2098,39 @@ bool IsInPlaceMemoryPatch(ZydisMnemonic mnemonic) {
     return mnemonic == ZYDIS_MNEMONIC_MOVNTSS || mnemonic == ZYDIS_MNEMONIC_MOVNTSD;
 }
 
+static void GenerateExactEstimate(void* address, const ZydisDecodedInstruction& instruction,
+                                  const ZydisDecodedOperand* operands, Xbyak::CodeGenerator& c) {
+    const auto reg = ZydisToXbyakRegisterOperand(operands[0]);
+    const Xbyak::Xmm dst(reg.getKind(), reg.getIdx());
+    const Xbyak::Xmm one(reg.getKind(), reg.getIdx() == 0 ? 1 : 0);
+    if (operands[1].type == ZYDIS_OPERAND_TYPE_MEMORY) {
+        c.vmovups(dst, ZydisToXbyakMemoryOperand(address, instruction, operands[1]));
+    } else {
+        const auto src = ZydisToXbyakRegisterOperand(operands[1]);
+        c.vmovaps(dst, Xbyak::Xmm(src.getKind(), src.getIdx()));
+    }
+
+    // Estimate instructions leave MXCSR unchanged, even for zero and negative inputs.
+    // Mask exceptions and round to nearest locally, then restore the caller's full state.
+    constexpr int frame = GuestRedZoneSize + 48;
+    c.lea(rsp, ptr[rsp - frame]);
+    c.vmovups(ptr[rsp], one.cvt256());
+    c.stmxcsr(ptr[rsp + 32]);
+    c.mov(dword[rsp + 36], 0x1f80);
+    c.ldmxcsr(ptr[rsp + 36]);
+    c.mov(dword[rsp + 40], 0x3f800000);
+    c.vbroadcastss(one, dword[rsp + 40]);
+    if (instruction.mnemonic == ZYDIS_MNEMONIC_VRSQRTPS) {
+        c.vsqrtps(dst, dst);
+    }
+    c.vdivps(dst, one, dst);
+    c.ldmxcsr(ptr[rsp + 32]);
+    c.vmovups(one.cvt256(), ptr[rsp]);
+    c.lea(rsp, ptr[rsp + frame]);
+}
+
+static const PatchInfo ExactEstimate{nullptr, GenerateExactEstimate, true};
+
 const PatchInfo* FindMatchingPatch(const DecodedCodeInstruction& decoded) {
     const auto patches = Patches.find(decoded.instruction.mnemonic);
     if (patches == Patches.end()) {
@@ -2013,7 +2153,8 @@ using AddressRanges = std::vector<std::pair<uintptr_t, uintptr_t>>;
 static RedZonePatchResult PatchSegmentStatically(u64 segment_addr, u64 segment_size,
                                                  std::span<const uintptr_t> function_starts,
                                                  bool red_zone_protection,
-                                                 AddressRanges* covered_ranges) {
+                                                 AddressRanges* covered_ranges,
+                                                 bool exact_math = false) {
     RedZonePatchResult result{};
     auto* module = GetContainingModule(reinterpret_cast<void*>(segment_addr));
     if (module == nullptr || function_starts.empty()) {
@@ -2042,7 +2183,8 @@ static RedZonePatchResult PatchSegmentStatically(u64 segment_addr, u64 segment_s
         }
 
         ++result.function_count;
-        auto function = DecodeFunction(function_start, function_end, segment_addr, segment_end);
+        auto function =
+            DecodeFunction(function_start, function_end, segment_addr, segment_end, exact_math);
         if (red_zone_protection) {
             AnalyzeRedZoneLiveness(function);
         }
@@ -2065,6 +2207,18 @@ static RedZonePatchResult PatchSegmentStatically(u64 segment_addr, u64 segment_s
         // instruction boundaries are being visited. Short trampoline patches are combined with
         // the relocation pass below.
         for (auto& [address, decoded] : function.instructions) {
+            if (exact_math) {
+                const auto op = decoded.instruction.mnemonic;
+                if (op == ZYDIS_MNEMONIC_VRCPPS || op == ZYDIS_MNEMONIC_VRSQRTPS) {
+                    rewrite_sites.emplace(address, InstructionRewrite{.cpu_patch = &ExactEstimate});
+                    ++result.estimate_count;
+                    ++result.cpu_patch_instruction_count;
+                    continue;
+                }
+                if (!red_zone_protection) {
+                    continue;
+                }
+            }
             const PatchInfo* matching_patch = FindMatchingPatch(decoded);
             const auto [patched, _] = TryPatch(reinterpret_cast<u8*>(address), module);
             result.inplace_cpu_patch_instruction_count += patched;
@@ -2182,6 +2336,7 @@ static RedZonePatchResult PatchSegmentStatically(u64 segment_addr, u64 segment_s
                     ++result.patched_memory_instruction_count;
                 }
                 if (rewrite->second.cpu_patch != nullptr) {
+                    result.patched_estimate_count += rewrite->second.cpu_patch == &ExactEstimate;
                     ++result.patched_cpu_patch_instruction_count;
                 }
                 module->patched.insert(reinterpret_cast<u8*>(decoded->address));
@@ -2627,6 +2782,13 @@ static void PatchUncoveredCpuInstructions(u64 segment_addr, const AddressRanges&
         }
         cursor = std::max(cursor, range_end);
     }
+}
+
+RedZonePatchResult PatchDeterministicEstimates(u64 segment_addr, u64 segment_size,
+                                               std::span<const uintptr_t> function_starts,
+                                               bool red_zone_protection) {
+    return PatchSegmentStatically(segment_addr, segment_size, function_starts, red_zone_protection,
+                                  nullptr, true);
 }
 
 RedZonePatchResult PatchRedZoneMemoryInstructions(u64 segment_addr, u64 segment_size,

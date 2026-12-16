@@ -6,6 +6,12 @@ SPDX-License-Identifier: GPL-2.0-or-later
 
 # CrossCrease NHL 17
 
+### Windows CPU sync test (0.4.20-sync.1)
+
+Both players need CUSA04326 01.00, the same test runtime, matching rosters and the same frame rate (use 60). Turn off the game update. In Game settings > Downloads choose the test build or use Open local feed in the test launcher with the runtime ZIP beside its feed. Check the version in the window title. Keep each player's nhl17_log.txt after the match and record the period, time and score of any divergence. Return to stable in Downloads.
+
+This experiment uses division and square root on both CPU vendors for decoded packed AVX reciprocal estimates. It leaves the red-zone setting alone. The CPU sync log counts decoded instructions, not executed paths or every possible site. Completion on mixed hardware is unverified.
+
 CrossCrease NHL 17 is the runtime that lets you play **NHL 17 (PlayStation 4)** on Windows as part of [CrossCrease](https://github.com/CrossCrease). It is a fork of the [shadPS4](https://github.com/shadps4-emu/shadPS4) emulator with compatibility, performance and online work for NHL 17, plus the scripts that start the game the supported way.
 
 This is **not** an official shadPS4 release. Please report problems with this build to CrossCrease, not to the shadPS4 project. The original shadPS4 README is kept in [README.shadPS4.md](README.shadPS4.md).
