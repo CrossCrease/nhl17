@@ -4,6 +4,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- Runtime and launch logs hide personal paths. Run summaries no longer record full commands or directory names.
+
 - CrossCrease writes startup and game diagnostics to `user/log/nhl17_log.txt` with CPU and GPU models even when info messages are filtered.
 
 - Document how to retry a Drop-In 2v2 invite after both teammates select goalie.

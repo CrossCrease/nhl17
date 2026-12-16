@@ -77,6 +77,49 @@ static Level FromSpdlog(spdlog::level l) {
     return level_string_views[level_to_number(lvl)];
 }
 
+static std::string_view RedactPaths(std::string_view message, std::string& clean) {
+    constexpr std::string_view boundaries = " \t\r\n\"'=([{<,:;";
+    size_t start = 0;
+    for (size_t i = message.find_first_of("/\\"); i != message.npos;
+         i = message.find_first_of("/\\", i + 1)) {
+        const auto tail = message.substr(i);
+        const auto prefix = message.substr(0, i);
+        if (tail.starts_with("//") && (prefix.ends_with("http:") || prefix.ends_with("https:"))) {
+            continue;
+        }
+        const bool drive = i >= 2 && message[i - 1] == ':' &&
+                           ((message[i - 2] >= 'A' && message[i - 2] <= 'Z') ||
+                            (message[i - 2] >= 'a' && message[i - 2] <= 'z'));
+        const bool network = tail.starts_with("\\\\") || tail.starts_with("//");
+        const bool rooted = i == 0 || boundaries.contains(message[i - 1]) ||
+                            tail.starts_with("/home/") || tail.starts_with("/Users/") ||
+                            tail.starts_with("\\Users\\");
+        if (!drive && !network && !rooted) {
+            continue;
+        }
+        if (!network && !drive &&
+            (tail.starts_with("/app0/") || tail.starts_with("/dev/") ||
+             tail.starts_with("/sce_sys/") || tail.starts_with("/system/") ||
+             tail.size() == 1 || tail[1] == ' ')) {
+            continue;
+        }
+        // Unquoted paths can contain spaces. Resume at the next line.
+        const size_t path = drive ? i - 2 : i;
+        clean.append(message.substr(start, path - start));
+        clean += "<path>";
+        i = message.find_first_of("\r\n", i);
+        if (i == message.npos) {
+            return clean;
+        }
+        start = i;
+    }
+    if (start == 0) {
+        return message;
+    }
+    clean.append(message.substr(start));
+    return clean;
+}
+
 void VLog(Class log_class, Level level, const char* file, int line, const char* func,
           fmt::string_view format, fmt::format_args args) {
     const auto& logger = ALL_LOGGERS[static_cast<size_t>(log_class)];
@@ -85,11 +128,12 @@ void VLog(Class log_class, Level level, const char* file, int line, const char* 
     }
     fmt::memory_buffer msg;
     fmt::vformat_to(fmt::appender(msg), format, args);
+    std::string clean;
     const std::string_view fn = std::string_view(func) == "operator()" ? "lambda" : func;
     logger->log(ToSpdlog(level), "[{}] <{}> ({}) {}:{} {}: {}", NameOf(log_class),
                 NameOf(ToSpdlog(level)), Common::GetCurrentThreadName(),
                 spdlog::source_loc::basename(file), line, fn,
-                std::string_view(msg.data(), msg.size()));
+                RedactPaths({msg.data(), msg.size()}, clean));
 }
 
 template <typename T>
