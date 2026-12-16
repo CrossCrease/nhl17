@@ -116,3 +116,5 @@ NHL and the NHL Shield are trademarks of the National Hockey League. EA SPORTS a
 ## Runtime log
 
 Look in `user/log/nhl17_log.txt` for the CPU and GPU models. CrossCrease uses this name even with separate title logs enabled. A normal game session replaces startup output. Append mode keeps it and adds a hardware header for each launch. A failed hardware query reports `unavailable`.
+
+CrossCrease replaces detected host paths and the remainder of that line with `<path>` before writing runtime and launch logs. This covers paths with spaces. The game can still report virtual paths such as `/app0/eboot.bin`. Older files and previous entries kept by append mode are unchanged. Review old logs before sharing them.
