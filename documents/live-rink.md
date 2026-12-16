@@ -523,3 +523,38 @@ The split-slot reader round-tripped three recorded windows through
 temporary files without changing the saved sources. Live performance
 with five renders and network uploads remains untested. The test
 required separate worker launches, retries and review.
+
+### 2026-12-16 — Scoreless standby playback
+
+An isolated NHL 17 1.00 CPU game can supply an ordinary Action Tracker
+shot even at 0–0. The private test used the same Anaheim and Detroit
+rosters as the saved Online Versus match. Match the net direction and
+align the shot's puck trail independently. Preserve strict net checks
+on the source goal. Count both shots and goals in the menu and skip
+faceoffs. Check the shot label again before playback.
+
+A 45-second-old shot still had 170 original records cached in one run.
+Check candidate records before pausing and repeat the check at staging.
+Switching between mapped entries once froze playback despite a positive
+read check. Use one worker per clip and reject frozen video. Ordinary
+unmodified shots switched successfully. One saved receiver could map
+only two of the five goals within its frame and slot limits. Keep these
+limits and retry other workers.
+
+In the hands-free run the scoreless worker played the saved third-period
+17:42 goal using a first-period shot. It read 88 mapped slots and zero
+originals. Conversion through local HTTP delivery took 18.79 seconds
+after standby. Cold startup through delivery took about 173 seconds.
+The nine-second MP4 was 3,521,473 bytes. A separate local website archive
+test attached it by period and clock. The offscreen launcher fetched
+it, moved it below the rink on resize and dismissed it after playback.
+
+Parallel and serial mapping gave identical output for a separate trial
+of the same goal. Checking the first timestamp before parsing unrelated
+overflow footers, bounding speculative reads and fast decoding of short
+integers reduced the five-goal extraction from 13.4 to 7.4 seconds on
+the saved recording. All scenes matched byte for byte, including with
+Windows background priority. Each scene was 9.3 to 9.7 MB. These are
+local measurements. Continuous replenishment was tested with simulated
+jobs. Full-match frame times, network impact, simultaneous game workers
+and production delivery remain unverified.
