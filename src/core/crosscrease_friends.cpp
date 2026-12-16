@@ -71,7 +71,9 @@ void Start() {
     host.modes = {{"versus", "Online Versus"}}; // NHL 17 has one Online Versus mode
     host.team_invites = {
         {"otp", "Online Team Play", "Unranked invite. Open Online Team Play > Ranked OTP Quick Match."},
-        {"dropin", "EASHL Drop-In", "Unranked invite. EASHL > Play Drop-In > Solo Quick Match."}};
+        {"dropin", "EASHL Drop-In", "Unranked invite. EASHL > Play Drop-In > Solo Quick Match."},
+        {"otp2", "Online Team Play 2v2", "4/4 ready. Ranked OTP Quick Match is unranked here. Pick sides together."},
+        {"dropin2", "EASHL Drop-In 2v2", "4/4 ready. Unranked. EASHL > Play Drop-In > Solo Quick Match. One goalie per side."}};
     host.post = Post;
     host.capture_changed = CaptureChanged;
     host.log = [](const std::string& line) { LOG_INFO(Lib_NpManager, "{}", line); };
