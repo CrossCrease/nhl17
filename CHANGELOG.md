@@ -4,6 +4,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- Record NHL 17 in-match replay extraction timing, circular recording recovery and substitution checks.
+
 - Document the first isolated cross-session Action Tracker goal playback and indexing measurements.
 
 - Document the offline replay pose mapping tests and playback limitations.

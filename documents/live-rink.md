@@ -307,3 +307,40 @@ player input changes.
   manually. Need automatic matching, reliable cache replacement, strict
   limits on the data crossing machines, and live performance testing.
   Do not deploy or send raw game records to a server.
+
+## 2026-12-16 - in-match capture and automatic receiver matching
+
+PS4 CUSA04326 1.00, offline Anaheim at Detroit, 60 Hz, CPU-controlled
+teams. Used the base-only test runtime with TimingLog and live reports.
+Nine 20-second phases in order: off, on, stress, off, stress, on, off, on,
+stress. Timing and reports stayed enabled throughout. For stress the
+watcher ran while an archived two-goal recording was extracted every
+five seconds. No goal occurred inside those nine intervals. Based on
+complete one-second VideoOut samples ending at flip_rate 0:
+
+| Extractor | Samples | Frames | Frames/s | Late | Max ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Off | 50 | 3026 | 59.88 | 0 | 34.00 |
+| Watching | 41 | 2461 | 59.42 | 0 | 33.72 |
+| Stress | 37 | 2195 | 58.80 | 0 | 33.73 |
+
+These include transitions from 30 Hz cutscenes. The runtime changes its
+late-frame threshold with the target cadence. Different plays were sampled,
+so the FPS differences cannot be attributed to the watcher alone. The
+test excludes network transfer, background native rendering, encoding,
+spectator video and any extra cost of enabling live reports themselves.
+
+The continuing watcher extracted a new second-period goal at 11:34.
+All 16 approach samples matched. No late frames in the 11 seconds around
+file creation, including the 60 to 30 Hz transition. After the circular
+recording reused its first extents, a fresh index recovered the same file
+byte for byte. Index in time order but revalidate physical continuity.
+
+Two substitutions in the event yielded 16 or 17 visible actors. A late
+keyframe followed its first two deltas in physical order. Moving it before
+them restored the 30 Hz timestamps. A receiver catalog constructed from
+1,067 keyframes found stable role assignments. The offline job preserved
+2,780 actor pose tails and all 170 puck transform sequences. It fits its
+compressed slots, but 40 decoded frames exceed the original sizes by up
+to 7,863 bytes. Strict mode blocks this job. No native playback test of
+the new 11:34 scene. Do not publish experimental output.
