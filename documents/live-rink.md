@@ -558,3 +558,32 @@ Windows background priority. Each scene was 9.3 to 9.7 MB. These are
 local measurements. Continuous replenishment was tested with simulated
 jobs. Full-match frame times, network impact, simultaneous game workers
 and production delivery remain unverified.
+
+
+### 2026-12-16 — Online extraction and delayed scoring
+
+Two NHL 17 1.00 clients completed three periods of private Online Versus
+at 720p. Both clients' puck paths aligned with each of three saved goals.
+Each scene held 250 consecutive records. The live watcher saved the first
+two. The third needed reprocessing during the match. The score changed
+about 35 seconds after the puck stopped in the net at 4:51, when the
+clock already read 4:47. A single score increase and sustained evidence
+at one stopped clock recovered 4:51. Repeating extraction after the horn
+recovered only the last scene. Keep early scenes as the recording wraps.
+
+A first-period render froze. Another attempt exceeded a frame allocation
+by 406 bytes. A more recent shot fit in offline checks, pending a live
+cache check. The second goal passed automatic playback validation on
+retry with 88 mapped blocks and zero stale blocks. A nine-second clip
+reached the local archive after the horn in 20.76 seconds from warm
+assignment. The launcher played it over HTTP and closed the player.
+Neither of the other goals reached video delivery.
+
+On one RTX 5090 host the two clients averaged 59.90 and 59.95 FPS
+during running-clock intervals. A later single-worker phase averaged
+59.96 and 60.00 FPS with one and zero late frames. The earlier parallel
+stress phase had 49 and 22 late frames. A private loopback upload retry
+took 32 ms during play. These observations lack a matched control and
+exclude internet transfer. The old test server rejected extended rink
+reports. The local archive used the current parser on the client reports
+in parallel. Public delivery and rapid consecutive goals remain unverified.

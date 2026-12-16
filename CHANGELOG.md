@@ -4,6 +4,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- Record live online goal extraction and frame timing tests.
+
 - Document scoreless Action Tracker rendering and local standby timings.
 
 - Record camera validation, five private goal clips and archive playback checks.
