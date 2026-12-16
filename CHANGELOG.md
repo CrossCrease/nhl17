@@ -4,6 +4,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- Record camera validation, five private goal clips and archive playback checks.
+
 - Document recovery and private rendering of native Online Versus goals.
 
 - Record bench mapping checks and local upload timing during online play.

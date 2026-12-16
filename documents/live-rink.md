@@ -498,3 +498,28 @@ Local website archive checks returned partial MP4 data for all three.
 The website preview played a clip alongside the rink. Rendering happened
 after capture and took minutes waiting for compatible events. This does
 not measure real-time delivery, remote transport or player impact.
+
+### 2026-12-16 — Five private goal clips and camera validation
+
+All five NHL 17 1.00 goals from the controller test now have 14-second
+native video clips. All five played in the local browser preview. After
+finalizing the local website archive, each period and tick pair matched
+one stored video and all five SHA-256 digests verified. The archive
+returned chronological order rather than upload order. The launcher
+test used a simulated visible rink rectangle in an offscreen window
+and the archive's 16:20 goal. It fetched the MP4, moved playback below
+the rink at narrow width and closed the player at the end.
+
+An opposite-end lab trial loaded 83 mapped records with zero originals
+but followed the wrong goalie. Reject that combination before staging.
+For the matching-end retry, the replay bar had edge values on both sides
+of the brightness cutoff. Compare the same three columns on consecutive
+rows when locating the upper edge. The retry kept the same selection,
+saw 98 mapped records and produced the 6:05 clip. Only this retry was
+attached to the goal. The 10:43 render used the second client's 10:44
+recording, verified against the first client's puck trail.
+
+The split-slot reader round-tripped three recorded windows through
+temporary files without changing the saved sources. Live performance
+with five renders and network uploads remains untested. The test
+required separate worker launches, retries and review.
