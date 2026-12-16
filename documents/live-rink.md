@@ -344,3 +344,77 @@ them restored the 30 Hz timestamps. A receiver catalog constructed from
 compressed slots, but 40 decoded frames exceed the original sizes by up
 to 7,863 bytes. Strict mode blocks this job. No native playback test of
 the new 11:34 scene. Do not publish experimental output.
+
+### 2026-12-16 — Offline receiver allocation and concurrent playback, 1.00
+
+The earlier per-record decoded-size comparison rejected valid motion.
+The private worker now keeps independent native high-water marks for
+keyframes and deltas within a single recording. These are empirical
+limits, not measurements of the game's allocation. When a delta is too
+large, including isolated equal bytes as literals can reduce the run
+directory. Decode back to the exact mapped frame, preserve key cadence,
+and keep every compressed slot and its offset. The 11:34 event passed
+these checks. In a separate receiver it first exceeded the observed
+key peak by 1,196 bytes. Replaying a growing snapshot triggered an
+automatic retry that reproduced the full snapshot's 170 records exactly.
+
+In a fresh ANA at DET worker the first-period 9:08 goal was the receiver
+event for the earlier 19:31 goal. The worker selected the goal from the
+Action Tracker list, then a read-only comparison found 101 replacement
+slot matches and zero original matches, up from zero of either before
+selection. The rendered camera followed Detroit number 40. The inbox
+received only the cropped MP4. The local website attached it to 19:31,
+served a range request, and retained its link after finalization.
+
+A second CPU vs CPU game ran concurrently on the same RTX 5090 host.
+Six runs of the same event each covered 14 seconds of native Action
+Tracker playback, window capture, H.264 encoding, private loopback HTTP
+upload, website transcoding, attachment and range verification. The
+extractor watched the second match during the last five runs. No source
+goal occurred during those intervals. Its subsequent 4:01 goal matched
+13 approach samples. The baseline followed shutdown of the renderer.
+
+| Player, complete VideoOut intervals ending at flip_rate 0 | Intervals | Frames | Frames/s | Late | Max ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Concurrent renderer and local delivery | 68 | 4104 | 59.87 | 0 | 33.774 |
+| Player alone | 64 | 3871 | 59.94 | 0 | 33.487 |
+
+Across both frame rates there were zero reported late frames in 80
+concurrent and 87 baseline intervals. The local PUT took 6.5 to 36.5 ms
+(median 9.0 ms). Total elapsed capture through range verification was
+14.87 to 15.11 seconds. The windows include cadence changes and different
+plays. This does not isolate a causal FPS cost or measure internet upload,
+online input latency, worker startup, mapping, cache verification, or a
+complete live goal-to-website delay. No production service was changed.
+
+In a further same-roster session, the receiver needed more shifts to
+supply missing player poses before it could accept the earlier 11:34
+goal. The menu had a light away badge and a red home badge. Reading
+the GOAL text instead of the badge allowed selection of the second goal
+in the list, the 15:26 event. The first cache sample saw only 31
+replacement slots. A later one saw 96 and no originals. Resuming the
+test produced a 14-second clip with Anaheim number 16 scoring. The
+local website stored it under the original second-period 11:34 goal.
+The worker now retries incomplete cache reads and rejects any observed
+original slot. These checks are experimental and cannot prove that
+every decoded model or camera frame is correct.
+
+The earlier 19:31 clip played alongside the rink in the local browser
+example and in a launcher test window. Both removed playback automatically.
+The launcher fetched a local MP4 using a simulated live update. Neither
+test used a public game server.
+
+A second-period recording had opaque gaps of one and seven allocation
+units. Preserve intervening bytes and cap each replacement at the
+original record's rounded extent. All three event windows from that
+worker decoded with 170 continuous frames each. Rechecking the earlier
+receiver samples preserved decoded frames and offsets for both scenes.
+The 11:34 output retained 1,471 additional original padding bytes.
+
+Do not infer missing pose indices from a matching roster. Only one of
+33 jointly observed skaters had the same pose index in two of these
+sessions. Missing substitutions still block rendering until the worker
+has seen the appropriate skaters. The lab process handles one compatible
+event at a time. Provisioning, worker recycling, camera trimming and
+network delivery from live players remain open. No guarantee of every
+goal or of performance on other hardware.
