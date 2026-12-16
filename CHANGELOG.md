@@ -4,6 +4,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- CrossCrease writes startup and game diagnostics to `user/log/nhl17_log.txt` with CPU and GPU models even when info messages are filtered.
+
 - Document how to retry a Drop-In 2v2 invite after both teammates select goalie.
 
 - Invite two teams of two through CrossCreaseNet in base-game Online Team Play and EASHL Drop-In. F3 shows when all four players can search.

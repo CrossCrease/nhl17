@@ -447,9 +447,7 @@ void Emulator::Run(std::filesystem::path file, std::vector<std::string> args,
 
     EmulatorSettings.Load(id);
     // Switch to configured log
-    Common::Log::Switch((!id.empty() && EmulatorSettings.IsLogSeparate()) ? id + ".log"
-                                                                          : "shad_log.txt",
-                        append_log);
+    Common::Log::Switch(append_log);
 
     auto guest_eboot_path = "/app0/" + eboot_name.generic_string();
 
