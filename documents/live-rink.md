@@ -262,3 +262,48 @@ in the same session (offsets -30 and +40) and decoding the result passed
 for ten frames each. The Boston/Anaheim recording failed the lineup check
 as expected. No cross-session playback verified. Do not enable this in
 a client or publish clips from this test.
+
+## 2026-12-16 - Action Tracker worker diagnostics, CUSA04326 1.00
+
+Two base-only CPU matches, Anaheim at Detroit. Keep all test recordings
+private. Only disposable offline receivers were modified. No runtime or
+player input changes.
+
+* Native deltas split on even one equal byte. Rebuilding 500 records
+  (258 to 507 and 1860 to 2109) reproduced the decoded bytes exactly.
+  Recompressing the 19:31 first-period goal with new LZ4 blocks and waiting
+  for cache eviction led to actual playback. A read-only comparison found
+  135 rebuilt frame prefixes and no original ones during playback.
+* The 19:31 goal matched 14 puck trail samples. A shot chosen by clock
+  alone accessed another part of the recording. Verify actual event reads.
+  The second session used a different line during its own 14:41 goal.
+  Reuse the receiving session's own earlier poses for changes between
+  bench and skating. Bench field 8 had size 2, active size 16. In the
+  second session the player pose indices differed from the source.
+* The named puck's 752-byte field contains 64-byte motion samples from
+  offset 80, count at 720. A second numbered pose (400 in the source,
+  397 in this receiver) has six fields, with a count followed by 48 bytes
+  per transform and four bytes per time. Copy the complete motion tail,
+  retaining the receiver header. Without that second pose the native
+  camera showed a low puck instead of the high shot.
+* In an isolated test, 170 frames of the source scene mapped to receiver
+  records 2028 to 2197. The 16 pose tails and puck transforms matched the
+  source in every frame. This experiment permits decoded size changes
+  only in the disposable test. Keep strict checks on by default.
+* With the archived AHL match the local extractor's full index requested
+  3,339,190,400 bytes. Probing LZ4 block boundaries and validating the
+  selected windows requested 117,463,324 bytes for the index alone.
+  Same 1,275 keyframes and both matched goal files. Warm-cache CPU time
+  for indexing fell from 1.08-1.27 seconds to 0.22-0.27. These are local
+  Python measurements. No live match frame-time impact was established.
+
+* A read-only whole-slot comparison found 101 replacement blocks and no
+  earlier versions after eviction. The second instance played the mapped
+  goal in its own Action Tracker. A wide angle showed Detroit number 40,
+  and the overhead view showed the puck in the net. This is one offline
+  proof only. The receiver menu still names its own event. Bind video to
+  the source game, period and ticks, never to the receiving event.
+* For this proof the receiver template and camera cuts were selected
+  manually. Need automatic matching, reliable cache replacement, strict
+  limits on the data crossing machines, and live performance testing.
+  Do not deploy or send raw game records to a server.
