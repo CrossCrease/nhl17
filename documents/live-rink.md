@@ -418,3 +418,26 @@ has seen the appropriate skaters. The lab process handles one compatible
 event at a time. Provisioning, worker recycling, camera trimming and
 network delivery from live players remain open. No guarantee of every
 goal or of performance on other hardware.
+
+### 2026-12-16 — Automated cross-period worker test
+
+The 1.00 worker held 140 original records for its 1:06 second-period
+goal. Playing other clips left them cached. Letting the worker resume
+into the third period reduced the count to 84, then 58, then zero.
+The worker checks before auto-pause and again before writing. Holding
+the period trigger and pressing left in Action Tracker selects the
+previous period. The input is confined to the reserved worker.
+
+With the worker playing in the third period, one invocation processed
+the earlier 19:31 recording through extraction, preparation, worker
+pause, period selection, playback, capture and private local HTTP
+delivery. There were 14 approach matches. The worker read 32 then 76
+mapped records and no originals. The 4,061,072-byte MP4 showed Detroit
+number 40. The website test archive kept it under the original goal,
+including after finalization. The browser preview and launcher harness
+both played that MP4 and dismissed the video automatically.
+
+The opposite-end 4:01 source remained blocked. Even with 34 skaters
+observed, one required home skater had no active pose in the catalog.
+The test used an already running worker and a saved source recording.
+Live online transfer and unattended coverage of all goals remain open.
