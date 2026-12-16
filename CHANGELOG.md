@@ -14,7 +14,7 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 - **Live rink: penalties, the penalty box and offside.** The runtime now reports every penalty with the player, his number, what it was for and the minutes; who sits in the penalty box and how long he has left; a delayed offside; a goalie pulled for an extra skater; and which dot is the goalie. Read from the game's own event log and player variables (`documents/live-rink.md`). Needs the server update that accepts the new fields first.
 - Live rink, online: with two players of a team in the penalty box (5 on 3), or one of each team, all of them now leave the ice, not just one.
 
-## 0.4.20-sync.1 - Intel and AMD online sync test
+## 0.4.20-intel.amd.cpu.1 - Intel and AMD online sync test
 
 - Both players should select this test runtime and turn off the game update. Match synchronization still needs a two-PC test.
 

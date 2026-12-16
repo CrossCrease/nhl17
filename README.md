@@ -6,9 +6,9 @@ SPDX-License-Identifier: GPL-2.0-or-later
 
 # CrossCrease NHL 17
 
-### Windows CPU sync test (0.4.20-sync.1)
+### Windows CPU sync test (0.4.20-intel.amd.cpu.1)
 
-Both players need CUSA04326 01.00, the same test runtime, matching rosters and the same frame rate (use 60). Turn off the game update. In Game settings > Downloads choose the test build or use Open local feed in the test launcher with the runtime ZIP beside its feed. Check the version in the window title. Keep each player's nhl17_log.txt after the match and record the period, time and score of any divergence. Return to stable in Downloads.
+Both players need CUSA04326 01.00, the same test runtime, matching rosters and the same frame rate (use 60). Turn off the game update. In Game settings > Downloads choose Check for prerelease in launcher 0.20.1 or List prereleases in the test launcher. Confirm the Intel and AMD test version. Check the version in the window title. Keep each player's nhl17_log.txt after the match and record the period, time and score of any divergence. Return to stable in Downloads.
 
 This experiment uses division and square root on both CPU vendors for decoded packed AVX reciprocal estimates. It leaves the red-zone setting alone. The CPU sync log counts decoded instructions, not executed paths or every possible site. Completion on mixed hardware is unverified.
 
