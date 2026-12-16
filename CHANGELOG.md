@@ -4,6 +4,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- Runtime and launch logs hide personal paths. Run summaries no longer record full commands or directory names.
+
 - CrossCrease writes startup and game diagnostics to `user/log/nhl17_log.txt` with CPU and GPU models even when info messages are filtered.
 
 - Experimental 120 fps late frame recovery for offline play. A frame that just missed a refresh can complete before the next one. The existing 60 and 120 fps choices keep their timing.
