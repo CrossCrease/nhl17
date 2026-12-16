@@ -24,6 +24,11 @@ side as your teammate. In Drop-In, pick different positions on your team
 and at most one goalie per side. The captains ready up after position selection.
 If someone declines or cancels, stop searching and send a new challenge.
 
+If two teammates pick goalie, NHL 17 shows **Could not find opponent**.
+Check F3. If the card still says **4/4 ready**, everyone can press **Back**,
+open **Solo Quick Match** again and choose compatible positions. You can
+keep the same invite.
+
 CrossCrease NHL 17 is the runtime that lets you play **NHL 17 (PlayStation 4)** on Windows as part of [CrossCrease](https://github.com/CrossCrease). It is a fork of the [shadPS4](https://github.com/shadps4-emu/shadPS4) emulator with compatibility, performance and online work for NHL 17, plus the scripts that start the game the supported way.
 
 This is **not** an official shadPS4 release. Please report problems with this build to CrossCrease, not to the shadPS4 project. The original shadPS4 README is kept in [README.shadPS4.md](README.shadPS4.md).
