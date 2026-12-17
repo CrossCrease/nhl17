@@ -115,7 +115,7 @@ NHL and the NHL Shield are trademarks of the National Hockey League. EA SPORTS a
 
 ## Discord Rich Presence
 
-Discord Rich Presence shows NHL 17, the line 'Plays on CrossCrease', the cover with a CrossCrease logo badge and elapsed play time when Discord Desktop is running and activity sharing is enabled. The Windows runtime enables this by default on new installations. Existing settings are preserved. With the game closed, set **General → discord_rpc_enabled** in the game's user/config.json to true to enable it or false to disable it. Restart the game after changing the setting. CrossCrease sends no player name, score or opponent information to Discord.
+Discord Rich Presence shows NHL 17, the line 'Plays on CrossCrease', the cover with a CrossCrease logo badge and elapsed play time when Discord Desktop is running and activity sharing is enabled. This is on by default for new and existing Windows installations. The old discord_rpc_enabled setting belonged to an inactive integration and has no effect on CrossCrease presence. With the game closed, set **General → crosscrease_discord_presence** in the game's user/config.json to false to disable it or true to enable it. Add the key if it is missing. You can also disable activity sharing in Discord. Restart the game after changing the setting. CrossCrease sends no player name, score or opponent information to Discord.
 
 ## Runtime log
 
