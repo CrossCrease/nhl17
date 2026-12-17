@@ -10,6 +10,14 @@ CrossCrease NHL 17 is the runtime that lets you play **NHL 17 (PlayStation 4)** 
 
 This is **not** an official shadPS4 release. Please report problems with this build to CrossCrease, not to the shadPS4 project. The original shadPS4 README is kept in [README.shadPS4.md](README.shadPS4.md).
 
+## Custom Match invites (1.00)
+
+Press F3 and open a friend's **VS** menu, or right-click their name and
+choose **Invite to play**. Select **Custom Match**. Once accepted, both
+players open Online Versus > Custom Matchmaking, choose Unranked, agree on
+rules in chat and search. Select Any to follow your friend's preference.
+Both players need a compatible CrossCreaseNet version and server.
+
 ## Playing
 
 ### Download

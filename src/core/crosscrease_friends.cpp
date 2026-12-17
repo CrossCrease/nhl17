@@ -68,7 +68,9 @@ void CaptureChanged(bool open) {
 void Start() {
     CrossCrease::FriendsPanel::Host host;
     host.game = "nhl17";
-    host.modes = {{"versus", "Online Versus"}}; // NHL 17 has one Online Versus mode
+    host.modes = {{"versus", "Ranked Quick Match"}};
+    host.custom_invite = {"custom", "Custom Match",
+                          "Online Versus > Custom Matchmaking. Choose Unranked, agree on rules in chat, then both search."};
     host.post = Post;
     host.capture_changed = CaptureChanged;
     host.log = [](const std::string& line) { LOG_INFO(Lib_NpManager, "{}", line); };
