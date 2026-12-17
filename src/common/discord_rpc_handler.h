@@ -6,12 +6,15 @@
 #include <cstdint>
 #include <string>
 #include <discord_rpc.h>
+#include "common/polyfill_thread.h"
 
 namespace DiscordRPCHandler {
 
 class RPC {
     std::uint64_t startTimestamp;
     bool rpcEnabled = false;
+    std::jthread worker;
+    void publish(const std::string& game_name, const std::string& state);
 
 public:
     void init();

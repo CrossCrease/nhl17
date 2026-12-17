@@ -208,6 +208,7 @@ struct Batch {
 
 std::mutex g_mutex;
 Batch g_batch;
+Scoreboard g_score;
 std::atomic<bool> g_started{false};
 std::atomic<u32> g_match{0};
 std::atomic<bool> g_intermission{false};
@@ -424,6 +425,7 @@ void SampleLoop(u64 base, const Layout* layout, Clock::time_point start) {
                 g_match.store(0);
                 std::lock_guard lock(g_mutex);
                 g_batch = Batch{};
+                g_score = {};
                 LOG_INFO(NpHandler, "CrossCrease live: match over");
             }
             last_ticks = -1;
@@ -488,6 +490,7 @@ void SampleLoop(u64 base, const Layout* layout, Clock::time_point start) {
         const bool moved = frame != last_frame;
         std::lock_guard lock(g_mutex);
         g_batch.period = sample.period;
+        g_score.period = sample.period;
         g_batch.ticks = sample.ticks;
         g_batch.home_defends = home_defends;
         if (!goal.is_null()) {
@@ -1008,6 +1011,10 @@ void StatsLoop(u64 base, const Layout* layout, Clock::time_point start) {
         std::lock_guard lock(g_mutex);
         if (values.contains("score")) {
             const Json& now_score = values["score"];
+            if (match == g_match.load()) {
+                g_score.home = now_score[0].get<s32>();
+                g_score.away = now_score[1].get<s32>();
+            }
             for (int side = 0; side < 2; side++) {
                 const s32 value = now_score[side].get<s32>();
                 const std::string& home_defends = g_batch.home_defends;
@@ -1108,6 +1115,15 @@ void SendLoop(Clock::time_point start) {
 }
 
 } // namespace
+
+bool CopyGuestData(const void* data, char* destination, u64 size) {
+    return ReadGuest(reinterpret_cast<u64>(data), destination, size);
+}
+
+Scoreboard CurrentScore() {
+    std::lock_guard lock(g_mutex);
+    return g_match.load() ? g_score : Scoreboard{};
+}
 
 void OnReply(u8 error, const std::vector<u8>& body) {
     int answer = 4;
