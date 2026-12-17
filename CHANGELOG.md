@@ -4,6 +4,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- Let the host set Custom Match rules. Guests can accept and search from the Online Versus hub with a compatible CrossCrease server.
+
 - Invite a friend to Custom Match through CrossCreaseNet in NHL 17 1.00.
 
 - Experimental 120 fps late frame recovery for offline play. A frame that just missed a refresh can complete before the next one. The existing 60 and 120 fps choices keep their timing.

@@ -13,10 +13,19 @@ This is **not** an official shadPS4 release. Please report problems with this bu
 ## Custom Match invites (1.00)
 
 Press F3 and open a friend's **VS** menu, or right-click their name and
-choose **Invite to play**. Select **Custom Match**. Once accepted, both
-players open Online Versus > Custom Matchmaking, choose Unranked, agree on
-rules in chat and search. Select Any to follow your friend's preference.
-Both players need a compatible CrossCreaseNet version and server.
+choose **Invite to play**. Select **Custom Match**. Both players need a
+compatible CrossCreaseNet version and server.
+
+- **Host** — Open Online Versus > Custom Matchmaking. Choose Unranked,
+  set the rules, wait for acceptance, then search.
+- **Guest** — Highlight Ranked Quick Match in the Online Versus hub.
+  Pick **Accept & search** in CrossCreaseNet and leave the tile selected.
+  The game uses this tile to start the search. Your reserved match is
+  unranked and uses the host's rules. If the search did not start, use
+  that tile while the accepted invite is still active.
+
+Both players still choose their teams. Cancel the in-game search before
+cancelling the invite.
 
 ## Playing
 

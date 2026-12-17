@@ -7,6 +7,11 @@
 #include <condition_variable>
 #include <map>
 #include <mutex>
+#include <thread>
+
+#include "common/singleton.h"
+#include "core/libraries/pad/pad.h"
+#include "input/controller.h"
 
 #include <crosscrease/friends_panel.h>
 #include <nlohmann/json.hpp>
@@ -70,7 +75,16 @@ void Start() {
     host.game = "nhl17";
     host.modes = {{"versus", "Ranked Quick Match"}};
     host.custom_invite = {"custom", "Custom Match",
-                          "Online Versus > Custom Matchmaking. Choose Unranked, agree on rules in chat, then both search."};
+                          "Custom Matchmaking > Unranked. Set your rules and search."};
+    host.custom_prompt = "Highlight Ranked Quick Match in Online Versus first. Accept starts a private, unranked search with the host's rules.";
+    host.custom_guest = "Host sets the rules. If search hasn't started, select Ranked Quick Match while the invite is active.";
+    host.start_custom_search = [] {
+        auto* pad = (*Common::Singleton<Input::GameControllers>::Instance())[0];
+        constexpr auto cross = Libraries::Pad::OrbisPadButtonDataOffset::Cross;
+        pad->Button(cross, true);
+        std::this_thread::sleep_for(std::chrono::milliseconds(130));
+        pad->Button(cross, false);
+    };
     host.post = Post;
     host.capture_changed = CaptureChanged;
     host.log = [](const std::string& line) { LOG_INFO(Lib_NpManager, "{}", line); };
