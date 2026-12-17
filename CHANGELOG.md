@@ -4,6 +4,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- Discord scores use team abbreviations when available, with Home and Away as a fallback.
+
 - Experimental Discord match activity shows available modes, home and away scores and periods. Opponent names are optional in one-on-one Online Versus.
 
 - Experimental 120 fps late frame recovery for offline play. A frame that just missed a refresh can complete before the next one. The existing 60 and 120 fps choices keep their timing.

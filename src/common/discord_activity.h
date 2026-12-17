@@ -90,8 +90,11 @@ inline std::string Describe(const std::string& response, CrossCreaseLive::Scoreb
     }
     if (playing) {
         if (score.home >= 0 && score.away >= 0 && score.home <= 99 && score.away <= 99) {
-            state += " · Home " + std::to_string(score.home) + "–" + std::to_string(score.away) +
-                     " Away";
+            const bool known = !score.home_code.empty() && !score.away_code.empty();
+            state += " · ";
+            state += known ? score.home_code : "Home";
+            state += " " + std::to_string(score.home) + "–" + std::to_string(score.away) + " ";
+            state += known ? score.away_code : "Away";
         }
         static constexpr const char* periods[] = {"1st", "2nd", "3rd", "OT"};
         state += " · ";

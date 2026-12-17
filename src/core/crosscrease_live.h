@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <string>
 #include <vector>
 
 #include "common/types.h"
@@ -18,6 +19,8 @@ struct Scoreboard {
     int period = -1;
     int home = -1;
     int away = -1;
+    std::string home_code;
+    std::string away_code;
 };
 
 Scoreboard CurrentScore();
