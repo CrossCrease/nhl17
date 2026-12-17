@@ -292,15 +292,15 @@ struct ImeTopPanelLayoutConfig {
 // Mirrors OrbisImeParamExtended color buckets so UI styling can be themed
 // through one config and optionally overridden by game-provided SET_COLOR.
 struct ImeStyleConfig {
-    OrbisImeColor color_base{18, 18, 18, 255};
-    OrbisImeColor color_line{70, 70, 70, 255};
-    OrbisImeColor color_text_field{22, 37, 60, 255};
-    OrbisImeColor color_preedit{35, 35, 35, 255};
-    OrbisImeColor color_button_default{35, 35, 35, 255};
-    OrbisImeColor color_button_function{60, 60, 60, 255};
-    OrbisImeColor color_button_symbol{78, 78, 78, 255};
-    OrbisImeColor color_text{230, 230, 230, 255};
-    OrbisImeColor color_special{30, 90, 170, 255};
+    OrbisImeColor color_base{14, 16, 18, 255};
+    OrbisImeColor color_line{47, 53, 59, 255};
+    OrbisImeColor color_text_field{22, 25, 28, 255};
+    OrbisImeColor color_preedit{30, 34, 38, 255};
+    OrbisImeColor color_button_default{22, 25, 28, 255};
+    OrbisImeColor color_button_function{30, 34, 38, 255};
+    OrbisImeColor color_button_symbol{47, 53, 59, 255};
+    OrbisImeColor color_text{233, 236, 239, 255};
+    OrbisImeColor color_special{140, 192, 242, 255};
 };
 
 // Shared edge-wrap hold state for controller navigation.
@@ -475,6 +475,7 @@ struct ImeKbDrawParams {
     bool external_nav_up_repeat = false;
     bool external_nav_down_repeat = false;
     bool external_activate_pressed = false;
+    bool show_hotkeys = true;
     bool external_activate_repeat = false;
     bool reset_nav_state = false;
     int requested_selected_row = -1;

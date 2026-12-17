@@ -16,7 +16,7 @@ static constexpr ImVec2 BUTTON_SIZE{160.0f, 30.0f};
 static const char* ModeTitle(CommerceMode m) {
     switch (m) {
     case CommerceMode::CATEGORY:
-        return "shadNet Store";
+        return "CrossCreaseNet Store";
     case CommerceMode::PRODUCT:
         return "Product";
     case CommerceMode::PRODUCT_CODE:
@@ -26,9 +26,9 @@ static const char* ModeTitle(CommerceMode m) {
     case CommerceMode::DOWNLOADLIST:
         return "My Downloads";
     case CommerceMode::PLUS:
-        return "shadNet Plus";
+        return "CrossCreaseNet Plus";
     default:
-        return "shadNet Store";
+        return "CrossCreaseNet Store";
     }
 }
 
@@ -57,7 +57,7 @@ static const char* ModeEmptyText(CommerceMode m) {
     case CommerceMode::DOWNLOADLIST:
         return "All downloadable content.";
     case CommerceMode::PLUS:
-        return "Join shadNet Plus.";
+        return "Join CrossCreaseNet Plus.";
     default:
         return "No product specified.";
     }
@@ -76,7 +76,7 @@ static const char* ModeDescription(CommerceMode m) {
     case CommerceMode::DOWNLOADLIST:
         return "Viewing owned downloads.";
     case CommerceMode::PLUS:
-        return "Joining shadNet Plus.";
+        return "Joining CrossCreaseNet Plus.";
     default:
         return "";
     }

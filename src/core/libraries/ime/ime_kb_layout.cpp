@@ -2055,7 +2055,8 @@ void DrawImeKeyboardGrid(const ImeKbGridLayout& layout, const ImeKbDrawParams& p
             selected_bg.z = std::min(1.0f, selected_bg.z + selection_boost);
             bg = ImGui::ColorConvertFloat4ToU32(selected_bg);
         }
-        ImU32 key_text_color = params.key_text;
+        const bool accent = done_key && params.key_done == IM_COL32(140, 192, 242, 255);
+        ImU32 key_text_color = accent ? IM_COL32(10, 12, 14, 255) : params.key_text;
         ImU32 key_hotkey_color = params.key_hotkey_text;
         if (disabled_visual) {
             ImVec4 dim_bg = ImGui::ColorConvertU32ToFloat4(bg);
@@ -2082,7 +2083,7 @@ void DrawImeKeyboardGrid(const ImeKbGridLayout& layout, const ImeKbDrawParams& p
             border_color = ImGui::ColorConvertFloat4ToU32(done_border);
         }
         if (selected) {
-            border_color = IM_COL32(248, 248, 248, 255);
+            border_color = done_key ? params.key_text : params.key_done;
         }
         const float border_thickness = selected ? 2.0f : 1.0f;
         if (selected && clamped_selection_alpha < 1.0f) {
@@ -2139,8 +2140,11 @@ void DrawImeKeyboardGrid(const ImeKbGridLayout& layout, const ImeKbDrawParams& p
                 text_size = font->CalcTextSizeA(label_font_size, std::numeric_limits<float>::max(),
                                                 -1.0f, label);
             }
-            ImVec2 text_pos{pos.x + (size.x - text_size.x) * 0.5f,
-                            pos.y + (size.y - text_size.y) * 0.5f};
+            label_font_size = std::round(label_font_size);
+            text_size = font->CalcTextSizeA(label_font_size, std::numeric_limits<float>::max(),
+                                            -1.0f, label);
+            ImVec2 text_pos{std::round(pos.x + (size.x - text_size.x) * 0.5f),
+                            std::round(pos.y + (size.y - text_size.y) * 0.5f)};
             draw->AddText(font, label_font_size, text_pos, key_text_color, label);
             if (underline_main_label) {
                 const float underline_pad = std::max(1.0f, label_font_size * 0.05f);
@@ -2152,7 +2156,9 @@ void DrawImeKeyboardGrid(const ImeKbGridLayout& layout, const ImeKbDrawParams& p
             }
         }
         // Draw hotkey tag last so it always stays over main key label/glyph.
-        draw_hotkey_badge();
+        if (params.show_hotkeys) {
+            draw_hotkey_badge();
+        }
     };
 
     for (int i = 0; i < static_cast<int>(rendered_keys.size()); ++i) {
