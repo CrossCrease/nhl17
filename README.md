@@ -18,10 +18,11 @@ compatible CrossCreaseNet version and server.
 
 - **Host** — Open Online Versus > Custom Matchmaking. Choose Unranked,
   set the rules, wait for acceptance, then search.
-- **Guest** — From any tile in the Online Versus hub, pick **Accept & search**
-  in CrossCreaseNet. Leave the controls idle while the game enters the search.
-  Your reserved match is unranked and uses the host's rules. If you accepted
-  outside the hub, use Ranked Quick Match while the invitation remains active.
+- **Guest** — On 1.00, pick **Accept & search** in CrossCreaseNet from the
+  main menu or the Online Versus hub. Leave the controls idle while the game
+  opens Online Versus and searches for your host. Your reserved match is
+  unranked and uses the host's rules. If you accepted from another screen,
+  use Ranked Quick Match while the invitation remains active.
 
 Both players still choose their teams. Cancel the in-game search before
 cancelling the invite.

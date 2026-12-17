@@ -4,6 +4,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- Join a custom match from the 1.00 main menu with one acceptance in CrossCreaseNet.
+
 - Accept a custom invite from any Online Versus hub tile on 1.00.
 - Show a confirmed forfeit win when an opponent quits during Online Versus. Keep the connection message for disconnects.
 

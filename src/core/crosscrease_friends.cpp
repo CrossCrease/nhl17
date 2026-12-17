@@ -13,6 +13,7 @@
 #include <mutex>
 #include <thread>
 
+#include "common/elf_info.h"
 #include "common/singleton.h"
 #include "core/libraries/pad/pad.h"
 #include "input/controller.h"
@@ -56,6 +57,51 @@ Reply Post(const Json& request) {
     return reply;
 }
 
+using Button = Libraries::Pad::OrbisPadButtonDataOffset;
+using namespace std::chrono_literals;
+std::atomic_bool at_home{false};
+
+bool Tap(Button button) {
+    auto* pad = (*Common::Singleton<Input::GameControllers>::Instance())[0];
+    if (static_cast<u32>(pad->ReadState().buttonsState) != 0) {
+        return false;
+    }
+    pad->Button(button, true);
+    std::this_thread::sleep_for(130ms);
+    pad->Button(button, false);
+    std::this_thread::sleep_for(250ms);
+    return true;
+}
+
+Reply PanelRequest(const Json& request) {
+    const bool home = at_home.load() && request.value("op", "") == "challenge_respond" &&
+                      request.value("accept", false);
+    auto reply = Post(request);
+    if (!home || reply.status != 200 || reply.body.value("mode", "") != "custom") {
+        return reply;
+    }
+    // A previous visit may still be cached by the server. Never search from Home.
+    reply.body.erase("reservedCustom");
+    const auto id = request.value("id", "");
+    if (id.empty() || reply.body.value("id", "") != id ||
+        !reply.body.contains("customAcceptedAt") || !reply.body["customAcceptedAt"].is_number_unsigned()) {
+        return reply;
+    }
+    // Three previous bookmarks reach Home from the last section in 01.00.
+    // Right focuses Play Now from any Home row, then Down selects Online Versus.
+    for (auto button : {Button::L1, Button::L1, Button::L1, Button::Right, Button::Down, Button::Cross}) {
+        if (!at_home.load() || !Tap(button)) {
+            return reply;
+        }
+    }
+    const auto ready = Post({{"op", "custom_ready"}, {"id", id},
+                             {"since", reply.body["customAcceptedAt"]}});
+    if (ready.status == 200 && ready.body.value("reservedCustom", "") == id && !at_home.load()) {
+        reply.body["reservedCustom"] = id;
+    }
+    return reply;
+}
+
 Input::MouseMode g_mouse_mode_before = Input::MouseMode::Off;
 
 // The panel has the mouse and keyboard while it is open: the game must not keep keys held when it
@@ -77,30 +123,36 @@ void CaptureChanged(bool open) {
 
 } // namespace
 
+void ObserveResource(std::string_view path) {
+    constexpr std::string_view prefix = "/app0/nhl/ui/features/";
+    if (!path.starts_with(prefix) || !path.ends_with(".lreq")) {
+        return;
+    }
+    path.remove_prefix(prefix.size());
+    if (path == "homepage/vvms/matchupprovider.lreq") {
+        at_home.store(Common::ElfInfo::Instance().AppVer() == "01.00");
+    } else if (!path.starts_with("homepage/")) {
+        at_home.store(false);
+    }
+}
+
 void Start() {
     CrossCrease::FriendsPanel::Host host;
     host.game = "nhl17";
     host.modes = {{"versus", "Ranked Quick Match"}};
     host.custom_invite = {"custom", "Custom Match",
                           "Custom Matchmaking > Unranked. Set your rules and search."};
-    host.custom_prompt = "Accept from the Online Versus hub to join with the host's rules. This match is unranked.";
-    host.custom_guest = "Your host sets the rules. Stay in Online Versus while joining.";
+    host.custom_prompt = "Accept from the main menu or Online Versus hub. The host sets the rules for this unranked match.";
+    host.custom_guest = "Joining your host. Leave the controls idle during the search.";
     host.start_custom_search = [] {
-        auto* pad = (*Common::Singleton<Input::GameControllers>::Instance())[0];
-        using Button = Libraries::Pad::OrbisPadButtonDataOffset;
-        using namespace std::chrono_literals;
         // The hub stops at its left edge. Stats Central is two moves away.
         for (auto button : {Button::Left, Button::Left, Button::Cross}) {
-            if (static_cast<u32>(pad->ReadState().buttonsState) != 0) {
+            if (at_home.load() || !Tap(button)) {
                 return;
             }
-            pad->Button(button, true);
-            std::this_thread::sleep_for(130ms);
-            pad->Button(button, false);
-            std::this_thread::sleep_for(250ms);
         }
     };
-    host.post = Post;
+    host.post = PanelRequest;
     host.capture_changed = CaptureChanged;
     host.log = [](const std::string& line) { LOG_INFO(Lib_NpManager, "{}", line); };
     CrossCrease::FriendsPanel::Start(std::move(host));

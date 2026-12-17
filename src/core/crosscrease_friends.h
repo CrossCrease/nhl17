@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <string_view>
 #include <vector>
 
 #include "common/types.h"
@@ -16,6 +17,7 @@ namespace CrossCreaseFriends {
 
 // Starts the panel (once).
 void Start();
+void ObserveResource(std::string_view path);
 void OnForfeitWin(bool unranked);
 void DrawForfeitWin(float width, float height);
 
