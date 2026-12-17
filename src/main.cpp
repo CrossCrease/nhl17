@@ -174,7 +174,7 @@ int main(int argc, char* argv[]) {
     // Initialize main log with default config
     Common::Log::Setup(Common::FS::LOG_FILE, HardwareHeader());
 
-    LOG_INFO(Debug, "Run: {}", fmt::join(std::span(argv, argc), " "));
+    LOG_INFO(Debug, "Runtime started");
 
     IPC::Instance().Init();
 

@@ -100,6 +100,9 @@ void Emulator::Shutdown() {
         return;
     }
     Common::Log::Flush();
+#ifdef ENABLE_DISCORD_RPC
+    Common::Singleton<DiscordRPCHandler::RPC>::Instance()->shutdown();
+#endif
     Libraries::SaveData::Backup::StopThread();
     Storage::DataBase::Instance().Close();
     play_time_thread.request_stop();
@@ -698,7 +701,7 @@ void Emulator::Run(std::filesystem::path file, std::vector<std::string> args,
         if (rpc->getRPCEnabled() == false) {
             rpc->init();
         }
-        rpc->setStatusPlaying(game_info.title, id);
+        rpc->setStatusPlaying(game_info.title);
     }
 #endif
 
