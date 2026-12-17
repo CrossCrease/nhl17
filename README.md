@@ -113,6 +113,10 @@ CrossCrease NHL 17 is licensed under the **GNU General Public License v2.0 or la
 
 NHL and the NHL Shield are trademarks of the National Hockey League. EA SPORTS and NHL 17 are trademarks of Electronic Arts Inc. PlayStation is a trademark of Sony Interactive Entertainment. CrossCrease is not affiliated with or endorsed by any of them.
 
+## Discord Rich Presence
+
+Discord Rich Presence shows NHL 17, the line 'Plays on CrossCrease', the cover with a CrossCrease logo badge and elapsed play time when Discord Desktop is running and activity sharing is enabled. This is on by default for new and existing Windows installations. The old discord_rpc_enabled setting belonged to an inactive integration and has no effect on CrossCrease presence. With the game closed, set **General → crosscrease_discord_presence** in the game's user/config.json to false to disable it or true to enable it. Add the key if it is missing. You can also disable activity sharing in Discord. Restart the game after changing the setting. CrossCrease sends no player name, score or opponent information to Discord.
+
 ## Runtime log
 
 Look in `user/log/nhl17_log.txt` for the CPU and GPU models. CrossCrease uses this name even with separate title logs enabled. A normal game session replaces startup output. Append mode keeps it and adds a hardware header for each launch. A failed hardware query reports `unavailable`.

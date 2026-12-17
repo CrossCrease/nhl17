@@ -10,35 +10,19 @@ namespace DiscordRPCHandler {
 void RPC::init() {
     DiscordEventHandlers handlers{};
 
-    Discord_Initialize("1139939140494971051", &handlers, 1, nullptr);
+    Discord_Initialize("1583035147865825344", &handlers, 0, nullptr);
     startTimestamp = time(nullptr);
     rpcEnabled = true;
 }
 
-void RPC::setStatusIdling() {
+void RPC::setStatusPlaying(const std::string& game_name) {
     DiscordRichPresence rpc{};
-    rpc.largeImageKey = "https://cdn.jsdelivr.net/gh/shadps4-emu/shadPS4@main/.github/shadps4.png";
-    rpc.largeImageText = "shadPS4 is a PS4 emulator";
-    rpc.startTimestamp = startTimestamp;
-    rpc.details = "Idle";
-
-    status = RPCStatus::Idling;
-    Discord_UpdatePresence(&rpc);
-}
-
-void RPC::setStatusPlaying(const std::string& game_name, const std::string& game_id) {
-    DiscordRichPresence rpc{};
-
-    rpc.details = "Playing";
-    rpc.state = game_name.c_str();
-    std::string largeImageUrl =
-        "https://store.playstation.com/store/api/chihiro/00_09_000/titlecontainer/US/en/999/" +
-        game_id + "_00/image";
-    rpc.largeImageKey = largeImageUrl.c_str();
+    rpc.details = "Plays on CrossCrease";
+    rpc.largeImageKey = "cover";
     rpc.largeImageText = game_name.c_str();
+    rpc.smallImageKey = "https://crosscrease.com/assets/apple-touch-icon.png";
+    rpc.smallImageText = "CrossCrease";
     rpc.startTimestamp = startTimestamp;
-
-    status = RPCStatus::Playing;
     Discord_UpdatePresence(&rpc);
 }
 

@@ -66,7 +66,7 @@ if ($DebugInfo) {
     "-DCMAKE_C_COMPILER=$clang" `
     "-DCMAKE_CXX_COMPILER=$clang" `
     "-DCMAKE_MAKE_PROGRAM=$ninja" `
-    -DENABLE_DISCORD_RPC=OFF `
+    -DENABLE_DISCORD_RPC=ON `
     -DENABLE_UPDATER=OFF `
     -DHAVE_ENDIAN_H=0 `
     @extra
