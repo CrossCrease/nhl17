@@ -281,6 +281,12 @@ bool NpHandler::ConnectUser(s32 user_id, const std::string& host, u16 port, cons
         OnFriendStatus(user_id, n);
     };
     client->onWebApiPushEvent = [this, user_id](const ShadNet::NotifyWebApiPushEvent& n) {
+        if (n.npServiceName == "CrossCrease" && n.dataType == "versus.forfeitWin") {
+            if (n.data == "ranked" || n.data == "unranked") {
+                CrossCreaseFriends::OnForfeitWin(n.data == "unranked");
+            }
+            return;
+        }
         OnWebApiPushEvent(user_id, n);
     };
     client->onServiceUnavailable = [this, user_id](const ShadNet::NotifyServiceUnavailable& n) {

@@ -18,14 +18,19 @@ compatible CrossCreaseNet version and server.
 
 - **Host** — Open Online Versus > Custom Matchmaking. Choose Unranked,
   set the rules, wait for acceptance, then search.
-- **Guest** — Highlight Ranked Quick Match in the Online Versus hub.
-  Pick **Accept & search** in CrossCreaseNet and leave the tile selected.
-  The game uses this tile to start the search. Your reserved match is
-  unranked and uses the host's rules. If the search did not start, use
-  that tile while the accepted invite is still active.
+- **Guest** — From any tile in the Online Versus hub, pick **Accept & search**
+  in CrossCreaseNet. Leave the controls idle while the game enters the search.
+  Your reserved match is unranked and uses the host's rules. If you accepted
+  outside the hub, use Ranked Quick Match while the invitation remains active.
 
 Both players still choose their teams. Cancel the in-game search before
 cancelling the invite.
+
+If your opponent quits during play, the server awards a 1-0 forfeit win.
+CrossCrease displays the award over the game's connection dialog. Press X
+to continue. The box score still shows the goals scored on the ice.
+Unranked matches leave the standings unchanged. A dropped connection
+does not award a forfeit win.
 
 ## Playing
 

@@ -3,7 +3,11 @@
 
 #include "core/crosscrease_friends.h"
 
+#include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <cmath>
+#include <imgui.h>
 #include <condition_variable>
 #include <map>
 #include <mutex>
@@ -26,6 +30,9 @@ namespace {
 
 using Json = nlohmann::json;
 using Reply = CrossCrease::FriendsPanel::Reply;
+
+enum class Victory { None, Ranked, Unranked };
+std::atomic<Victory> pending_victory{Victory::None};
 
 constexpr auto REPLY_TIMEOUT = std::chrono::seconds(10);
 
@@ -76,19 +83,74 @@ void Start() {
     host.modes = {{"versus", "Ranked Quick Match"}};
     host.custom_invite = {"custom", "Custom Match",
                           "Custom Matchmaking > Unranked. Set your rules and search."};
-    host.custom_prompt = "Highlight Ranked Quick Match in Online Versus first. Accept starts a private, unranked search with the host's rules.";
-    host.custom_guest = "Host sets the rules. If search hasn't started, select Ranked Quick Match while the invite is active.";
+    host.custom_prompt = "Accept from the Online Versus hub to join with the host's rules. This match is unranked.";
+    host.custom_guest = "Your host sets the rules. Stay in Online Versus while joining.";
     host.start_custom_search = [] {
         auto* pad = (*Common::Singleton<Input::GameControllers>::Instance())[0];
-        constexpr auto cross = Libraries::Pad::OrbisPadButtonDataOffset::Cross;
-        pad->Button(cross, true);
-        std::this_thread::sleep_for(std::chrono::milliseconds(130));
-        pad->Button(cross, false);
+        using Button = Libraries::Pad::OrbisPadButtonDataOffset;
+        using namespace std::chrono_literals;
+        // The hub stops at its left edge. Stats Central is two moves away.
+        for (auto button : {Button::Left, Button::Left, Button::Cross}) {
+            if (static_cast<u32>(pad->ReadState().buttonsState) != 0) {
+                return;
+            }
+            pad->Button(button, true);
+            std::this_thread::sleep_for(130ms);
+            pad->Button(button, false);
+            std::this_thread::sleep_for(250ms);
+        }
     };
     host.post = Post;
     host.capture_changed = CaptureChanged;
     host.log = [](const std::string& line) { LOG_INFO(Lib_NpManager, "{}", line); };
     CrossCrease::FriendsPanel::Start(std::move(host));
+}
+
+void OnForfeitWin(bool unranked) {
+    pending_victory.store(unranked ? Victory::Unranked : Victory::Ranked);
+}
+
+void DrawForfeitWin(float width, float height) {
+    using Button = Libraries::Pad::OrbisPadButtonDataOffset;
+    static Victory victory = Victory::None;
+    static double received = 0;
+    static bool held = false;
+    const auto now = ImGui::GetTime();
+    if (const auto next = pending_victory.exchange(Victory::None); next != Victory::None) {
+        victory = next;
+        received = now;
+        held = true;
+    }
+    if (victory == Victory::None) {
+        return;
+    }
+    const auto state = (*Common::Singleton<Input::GameControllers>::Instance())[0]->ReadState();
+    const bool confirm = True(state.buttonsState & (Button::Cross | Button::Circle));
+    // The underlying game still owns the single OK action. Never inject an acknowledgment.
+    if ((confirm && !held && now - received > 0.6) || now - received > 90) {
+        victory = Victory::None;
+        return;
+    }
+    held = confirm;
+    auto* draw = ImGui::GetForegroundDrawList();
+    const float unit = std::min(width / 1280.f, height / 720.f);
+    const auto px = [unit](float size) { return std::round(size * unit); };
+    const float x = std::round(width / 2) - px(530);
+    const float y = std::round(height * 0.55f);
+    const auto text = [&](float offset, float size, ImU32 color, const char* line) {
+        draw->AddText(ImGui::GetFont(), px(size), {x, y + px(offset)}, color, line);
+    };
+    constexpr auto ice = IM_COL32(105, 212, 255, 255);
+    draw->AddRectFilled({0, 0}, {width, y}, IM_COL32(6, 14, 23, 155));
+    draw->AddRectFilled({0, y}, {width, height}, IM_COL32(17, 26, 36, 255));
+    draw->AddRectFilled({x, y}, {x + px(66), y + px(4)}, ice);
+    text(32, 17, ice, "ONLINE VERSUS   /   FINAL");
+    text(66, 38, IM_COL32_WHITE, "You won by forfeit");
+    text(130, 23, IM_COL32_WHITE, "Your opponent quit. The result is recorded as a 1-0 win.");
+    text(168, 19, IM_COL32(188, 203, 218, 255),
+         victory == Victory::Unranked ? "Unranked match. Your ranked record is unchanged."
+                                       : "The win counts toward your ranked record.");
+    text(244, 19, ice, "X   Continue");
 }
 
 void OnReply(u64 pkt_id, u8 error, const std::vector<u8>& body) {
