@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <string>
 #include <vector>
 
 #include "common/types.h"
@@ -13,6 +14,17 @@
 // The server only accepts reports from players in a running online game; offline matches are
 // read but never shown.
 namespace CrossCreaseLive {
+
+struct Scoreboard {
+    int period = -1;
+    int home = -1;
+    int away = -1;
+    std::string home_code;
+    std::string away_code;
+};
+
+Scoreboard CurrentScore();
+bool CopyGuestData(const void* data, char* destination, u64 size);
 
 // Called once the game's main executable is loaded. Does nothing for other games or for an
 // NHL 17 version whose memory layout is not known.

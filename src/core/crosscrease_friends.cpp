@@ -42,14 +42,14 @@ std::condition_variable g_replied;
 std::map<u64, Reply> g_replies; // packet id -> reply, until its request picks it up
 
 // One request through the NHL 17 server; waits for its reply (the panel's own thread).
-Reply Post(const Json& request) {
+Reply Post(const Json& request, std::chrono::milliseconds timeout = REPLY_TIMEOUT) {
     const u64 id =
         Libraries::Np::NpHandler::GetInstance().SubmitCrossCreaseFriends(request.dump());
     if (id == 0) {
         return {0, Json::object()}; // not signed in to the NHL 17 server (yet)
     }
     std::unique_lock lock(g_mutex);
-    if (!g_replied.wait_for(lock, REPLY_TIMEOUT, [id] { return g_replies.contains(id); })) {
+    if (!g_replied.wait_for(lock, timeout, [id] { return g_replies.contains(id); })) {
         return {0, Json::object()};
     }
     Reply reply = std::move(g_replies[id]);
@@ -134,6 +134,11 @@ void ObserveResource(std::string_view path) {
     } else if (!path.starts_with("homepage/")) {
         at_home.store(false);
     }
+}
+
+std::string DiscordActivity(bool names) {
+    auto reply = Post({{"op", "discord_activity"}, {"names", names}}, std::chrono::seconds(2));
+    return reply.status == 200 ? reply.body.dump() : std::string{};
 }
 
 void Start() {
