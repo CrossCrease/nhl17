@@ -12,7 +12,9 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
+#define MINIZ_NO_ZLIB_COMPATIBLE_NAMES
 #include <miniz.h>
+#include <zlib.h>
 #include "common/logging/log.h"
 #include "core/file_sys/file_patches.h"
 
@@ -62,6 +64,21 @@ bool ReadAt(std::ifstream& stream, u64 offset, void* data, u64 size) {
     return static_cast<u64>(stream.gcount()) == size;
 }
 
+size_t TryRawDeflate(std::vector<u8>& input, std::vector<u8>& output) {
+    z_stream stream{};
+    if (deflateInit2(&stream, Z_BEST_COMPRESSION, Z_DEFLATED, -MAX_WBITS, 8, Z_DEFAULT_STRATEGY) !=
+        Z_OK) {
+        return 0;
+    }
+    stream.next_in = input.data();
+    stream.avail_in = static_cast<uInt>(input.size());
+    stream.next_out = output.data();
+    stream.avail_out = static_cast<uInt>(output.size());
+    const int result = deflate(&stream, Z_FINISH);
+    deflateEnd(&stream);
+    return result == Z_STREAM_END ? stream.total_out : 0;
+}
+
 std::optional<Overlay> BuildChunkzip(const std::filesystem::path& host_path,
                                      const ChunkzipText& patch) {
     std::ifstream stream(host_path, std::ios::binary);
@@ -107,8 +124,11 @@ std::optional<Overlay> BuildChunkzip(const std::filesystem::path& host_path,
     const int flags = tdefl_create_comp_flags_from_zip_params(MZ_UBER_COMPRESSION,
                                                               -MZ_DEFAULT_WINDOW_BITS,
                                                               MZ_DEFAULT_STRATEGY);
-    const size_t new_size = tdefl_compress_mem_to_mem(recompressed.data(), recompressed.size(),
+    size_t new_size = tdefl_compress_mem_to_mem(recompressed.data(), recompressed.size(),
                                                       text.data(), text.size(), flags);
+    if (new_size == 0) {
+        new_size = TryRawDeflate(text, recompressed);
+    }
     if (new_size == 0) {
         LOG_WARNING(Kernel_Fs, "File patch {:#x} in {}: patched chunk does not fit in {} bytes",
                     patch.offset, patch.file, compressed_size);

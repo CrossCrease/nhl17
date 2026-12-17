@@ -39,6 +39,14 @@
       <Line Type="bytes" Address="0x0166b930" Value="e92bb7faff9090909090909090"/>
     </PatchList>
   </Metadata>
+  <!-- Base OTP invite settings have exactly one option. Keep its wire value.
+       Quick and custom matches have a two-option list and do not match. -->
+  <Metadata Title="NHL 17" Name="CrossCrease private OTP label" Author="CrossCrease" PatchVer="1.0" AppVer="01.00" AppElf="eboot.bin" isEnabled="true">
+    <PatchList>
+      <Line Type="chunkzip_text" File="databigs/boot.big" Offset="0x00801e00" Find='[&#13;&#10;                        {"value": "1", "label": "TXT_RANKED"}' Replace='[&#13;&#10;                        {"value":"1","label": "TXT_UNRANKED"}'/>
+    </PatchList>
+  </Metadata>
+
   <!--
     Online Team Play hub tile: the hub script (ui/features/playonline/vvms/otpversus/otpversus.lua
     in databigs/boot.big) draws the Ranked OTP Quick Match tile only from the data source's initial
