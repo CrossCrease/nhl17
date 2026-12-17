@@ -4,21 +4,16 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
-- Add the CrossCrease logo to the NHL 17 cover in Discord Rich Presence.
-
-- Show 'Plays on CrossCrease' below the NHL 17 title in Discord Rich Presence.
-
-- Discord Rich Presence shows NHL 17, its cover and elapsed play time when Discord Desktop is running and activity sharing is enabled. New Windows installations enable this by default.
-
-- Runtime and launch logs hide personal paths. Run summaries no longer record full commands or directory names.
-
-- CrossCrease writes startup and game diagnostics to `user/log/nhl17_log.txt` with CPU and GPU models even when info messages are filtered.
-
 - Experimental 120 fps late frame recovery for offline play. A frame that just missed a refresh can complete before the next one. The existing 60 and 120 fps choices keep their timing.
 - Optional RCAS sharpening at matching output resolution, including 900p scenes displayed at 1080p. Fixed the Vulkan output transition for FSR without sharpening. Added launch options for filtering, low-latency presentation and local frame and controller timing summaries.
 
 - **Live rink: penalties, the penalty box and offside.** The runtime now reports every penalty with the player, his number, what it was for and the minutes; who sits in the penalty box and how long he has left; a delayed offside; a goalie pulled for an extra skater; and which dot is the goalie. Read from the game's own event log and player variables (`documents/live-rink.md`). Needs the server update that accepts the new fields first.
 - Live rink, online: with two players of a team in the penalty box (5 on 3), or one of each team, all of them now leave the ice, not just one.
+
+## 0.4.20 — Show NHL 17 on Discord with CrossCrease
+
+- Discord shows the game cover, CrossCrease badge, 'Plays on CrossCrease' and elapsed time. This is on by default after updating when Discord Desktop is running and activity sharing is allowed. To opt out for this game, set General.crosscrease_discord_presence to false in user/config.json while the game is closed.
+- The runtime log is now nhl17_log.txt and includes CPU and GPU details. Launch and runtime logs hide personal paths.
 
 ## 0.4.19 — Less input lag, look for a match in F3, every stat on the live rink
 
