@@ -4,6 +4,9 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- Discord shows the match mode above the live score and period. The home team comes first. If either abbreviation is unavailable, the score uses Home and Away.
+- With a compatible game server, players can opt in to show their one-on-one Online Versus opponent on Discord. Set General.crosscrease_discord_opponents to true in user/config.json while the game is closed. This setting is off by default.
+
 - Experimental 120 fps late frame recovery for offline play. A frame that just missed a refresh can complete before the next one. The existing 60 and 120 fps choices keep their timing.
 - Optional RCAS sharpening at matching output resolution, including 900p scenes displayed at 1080p. Fixed the Vulkan output transition for FSR without sharpening. Added launch options for filtering, low-latency presentation and local frame and controller timing summaries.
 

@@ -140,7 +140,7 @@ constexpr std::array<const char*, 3> PLAYER_VARS{
     "Player_JerseyNum",
     "Player_LastName", // FNV-1 hash of the name; see FindNames
 };
-enum : size_t { PENALTY_SECONDS = STATS.size(), JERSEY, LAST_NAME, VARS };
+enum : size_t { PENALTY_SECONDS = STATS.size(), JERSEY, LAST_NAME, TEAM_ABBR, VARS };
 using Records = std::array<u64, VARS>;
 
 // The game's event log: a list of everything that happened in the game, kept for its box score.
@@ -208,6 +208,7 @@ struct Batch {
 
 std::mutex g_mutex;
 Batch g_batch;
+Scoreboard g_score;
 std::atomic<bool> g_started{false};
 std::atomic<u32> g_match{0};
 std::atomic<bool> g_intermission{false};
@@ -424,6 +425,7 @@ void SampleLoop(u64 base, const Layout* layout, Clock::time_point start) {
                 g_match.store(0);
                 std::lock_guard lock(g_mutex);
                 g_batch = Batch{};
+                g_score = {};
                 LOG_INFO(NpHandler, "CrossCrease live: match over");
             }
             last_ticks = -1;
@@ -488,6 +490,7 @@ void SampleLoop(u64 base, const Layout* layout, Clock::time_point start) {
         const bool moved = frame != last_frame;
         std::lock_guard lock(g_mutex);
         g_batch.period = sample.period;
+        g_score.period = sample.period;
         g_batch.ticks = sample.ticks;
         g_batch.home_defends = home_defends;
         if (!goal.is_null()) {
@@ -519,6 +522,9 @@ u32 Fnv1(const char* text) {
 }
 
 const char* VarName(size_t index) {
+    if (index == TEAM_ABBR) {
+        return "Team_AbbrName";
+    }
     return index < STATS.size() ? STATS[index].name : PLAYER_VARS[index - STATS.size()];
 }
 
@@ -665,6 +671,37 @@ bool ReadPlayerValues(u64 base, const Layout& l, u64 record, PlayerValues* value
 // [hash (its upper half may hold anything), char* text]. A text counts only if it gives the hash
 // again.
 using Names = std::unordered_map<u32, std::string>;
+
+// Team_AbbrName stores a pair of FNV-1 hashes in score order. Restrict Discord
+// to short uppercase codes, without copying arbitrary names from guest memory.
+std::string TeamCode(u32 hash) {
+    static const Names codes = [] {
+        Names table;
+        char code[4]{};
+        for (code[0] = 'A'; code[0] <= 'Z'; ++code[0]) {
+            for (code[1] = 'A'; code[1] <= 'Z'; ++code[1]) {
+                code[2] = 0;
+                table.emplace(Fnv1(code), code);
+                for (code[2] = 'A'; code[2] <= 'Z'; ++code[2]) {
+                    table.emplace(Fnv1(code), code);
+                }
+            }
+        }
+        return table;
+    }();
+    const auto it = codes.find(hash);
+    return it == codes.end() ? std::string{} : it->second;
+}
+
+std::array<u32, 2> ReadTeams(u64 base, const Layout& l, u64 record) {
+    u64 head = 0;
+    std::array<u32, 2> pair{};
+    if (record && ReadGuest(record - 0x20, &head, 8) && head == base + l.value &&
+        ReadGuest(record, pair.data(), sizeof(pair))) {
+        return pair;
+    }
+    return {};
+}
 void FindNames(const PlayerValues& hashes, Names* names) {
     std::vector<bool> wanted(1 << 16); // by the low half of the hash: most words fail here
     bool any = false;
@@ -1008,6 +1045,13 @@ void StatsLoop(u64 base, const Layout* layout, Clock::time_point start) {
         std::lock_guard lock(g_mutex);
         if (values.contains("score")) {
             const Json& now_score = values["score"];
+            if (match == g_match.load()) {
+                g_score.home = now_score[0].get<s32>();
+                g_score.away = now_score[1].get<s32>();
+                const auto teams = ReadTeams(base, l, records[TEAM_ABBR]);
+                g_score.home_code = TeamCode(teams[0]);
+                g_score.away_code = TeamCode(teams[1]);
+            }
             for (int side = 0; side < 2; side++) {
                 const s32 value = now_score[side].get<s32>();
                 const std::string& home_defends = g_batch.home_defends;
@@ -1108,6 +1152,15 @@ void SendLoop(Clock::time_point start) {
 }
 
 } // namespace
+
+bool CopyGuestData(const void* data, char* destination, u64 size) {
+    return ReadGuest(reinterpret_cast<u64>(data), destination, size);
+}
+
+Scoreboard CurrentScore() {
+    std::lock_guard lock(g_mutex);
+    return g_match.load() ? g_score : Scoreboard{};
+}
 
 void OnReply(u8 error, const std::vector<u8>& body) {
     int answer = 4;

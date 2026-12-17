@@ -195,6 +195,7 @@ struct GeneralSettings {
     Setting<bool> show_splash{false};
     Setting<bool> discord_rpc_enabled{false};
     Setting<bool> crosscrease_discord_presence{true};
+    Setting<bool> crosscrease_discord_opponents{false};
     Setting<bool> show_fps_counter{false};
     Setting<int> console_language{1};
     Setting<int> big_picture_scale{1000};
@@ -227,7 +228,8 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(GeneralSettings, install_dirs, addon_install_
                                    extra_dmem_in_mbytes, extra_fmem_in_mbytes,
                                    trophy_popup_disabled, trophy_notification_duration, show_splash,
                                    trophy_notification_side, discord_rpc_enabled,
-                                   crosscrease_discord_presence, show_fps_counter,
+                                   crosscrease_discord_presence, crosscrease_discord_opponents,
+                                   show_fps_counter,
                                    console_language, big_picture_scale, big_picture_folder_depth,
                                    redzone_patches)
 
@@ -704,6 +706,7 @@ public:
     SETTING_FORWARD(m_general, TrophyNotificationSide, trophy_notification_side)
     SETTING_FORWARD_BOOL(m_general, ShowSplash, show_splash)
     SETTING_FORWARD_BOOL(m_general, DiscordRPCEnabled, crosscrease_discord_presence)
+    SETTING_FORWARD_BOOL(m_general, DiscordOpponents, crosscrease_discord_opponents)
     SETTING_FORWARD_BOOL(m_general, ShowFpsCounter, show_fps_counter)
     SETTING_FORWARD(m_general, ConsoleLanguage, console_language)
     SETTING_FORWARD(m_general, BigPictureScale, big_picture_scale)
