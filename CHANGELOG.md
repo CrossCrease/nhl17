@@ -4,6 +4,9 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- Show read-only career totals in Player and Club Progression with a compatible base-game server and avoid the empty badge grid lock.
+- Populate the base-game Ranked Online Team Play tile after delayed stats and missing avatar responses.
+
 - Match the on-screen keyboard to the CrossCreaseNet friends panel with rounded keys and keyboard shortcuts.
 - Use CrossCreaseNet in online notifications, friends, settings and store labels.
 

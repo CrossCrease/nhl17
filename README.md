@@ -6,6 +6,14 @@ SPDX-License-Identifier: GPL-2.0-or-later
 
 # CrossCrease NHL 17
 
+### EASHL career counts (development branch)
+
+With a compatible server on base 1.00, open Player Progression or Club
+Progression for career totals. Select a row to inspect it. Back returns to
+the list and Back again returns to the hub. XP rules have not been recovered.
+Locked icons do not represent earned rewards. The runtime reads the original
+game files and applies the menu changes in memory.
+
 ### EASHL Drop-In dressing room chat (development branch)
 
 In **Play Drop-In → Group Matchmaking**, press **V** (default Square binding)
