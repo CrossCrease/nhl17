@@ -24,22 +24,22 @@ void RPC::setStatusPlaying(const std::string& game_name) {
     const bool network = EmulatorSettings.IsShadNetEnabled() && EmulatorSettings.IsConnectedToNetwork();
     publish(game_name, {});
     worker = std::jthread([this, game_name, names, network](std::stop_token stop) {
-        std::string previous;
+        Activity previous;
         while (Common::StoppableTimedWait(stop, std::chrono::seconds(4))) {
             const auto response = network ? CrossCreaseFriends::DiscordActivity(names) : "";
-            const auto state = Describe(response, CrossCreaseLive::CurrentScore(), network, names);
-            if (!stop.stop_requested() && previous != state) {
-                publish(game_name, state);
-                previous = state;
+            const auto activity = Describe(response, CrossCreaseLive::CurrentScore(), network, names);
+            if (!stop.stop_requested() && previous != activity) {
+                publish(game_name, activity);
+                previous = activity;
             }
         }
     });
 }
 
-void RPC::publish(const std::string& game_name, const std::string& state) {
+void RPC::publish(const std::string& game_name, const Activity& activity) {
     DiscordRichPresence rpc{};
-    rpc.state = state.empty() ? nullptr : state.c_str();
-    rpc.details = "Plays on CrossCrease";
+    rpc.state = activity.state.empty() ? nullptr : activity.state.c_str();
+    rpc.details = activity.details.c_str();
     rpc.largeImageKey = "cover";
     rpc.largeImageText = game_name.c_str();
     rpc.smallImageKey = "https://crosscrease.com/assets/apple-touch-icon.png";

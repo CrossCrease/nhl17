@@ -10,11 +10,13 @@
 
 namespace DiscordRPCHandler {
 
+struct Activity;
+
 class RPC {
     std::uint64_t startTimestamp;
     bool rpcEnabled = false;
     std::jthread worker;
-    void publish(const std::string& game_name, const std::string& state);
+    void publish(const std::string& game_name, const Activity& activity);
 
 public:
     void init();

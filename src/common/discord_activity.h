@@ -44,7 +44,14 @@ inline void ObserveStatus(std::string_view value) {
     screen.store(nullptr);
 }
 
-inline std::string Describe(const std::string& response, CrossCreaseLive::Scoreboard score,
+struct Activity {
+    std::string details = "Plays on CrossCrease";
+    std::string state;
+
+    bool operator==(const Activity&) const = default;
+};
+
+inline Activity Describe(const std::string& response, CrossCreaseLive::Scoreboard score,
                             bool network, bool names) {
     const auto json = nlohmann::json::parse(response, nullptr, false);
     auto field = [&](const char* key) -> std::string {
@@ -64,10 +71,10 @@ inline std::string Describe(const std::string& response, CrossCreaseLive::Scoreb
     const char* location = screen.load();
     std::string state;
     if (online && phase == "searching") {
-        return mode + " · Searching";
+        return {.state = mode + " · Searching"};
     }
     if (online && phase == "lobby") {
-        return mode + " · Lobby";
+        return {.state = mode + " · Lobby"};
     }
     if (online && phase == "match") {
         state = mode;
@@ -86,21 +93,23 @@ inline std::string Describe(const std::string& response, CrossCreaseLive::Scoreb
             state += std::string(" · ") + location;
         }
     } else {
-        return location ? location : "";
+        return {.state = location ? location : ""};
     }
+    Activity activity{.details = state};
     if (playing) {
         if (score.home >= 0 && score.away >= 0 && score.home <= 99 && score.away <= 99) {
             const bool known = !score.home_code.empty() && !score.away_code.empty();
-            state += " · ";
-            state += known ? score.home_code : "Home";
-            state += " " + std::to_string(score.home) + "–" + std::to_string(score.away) + " ";
-            state += known ? score.away_code : "Away";
+            activity.state += known ? score.home_code : "Home";
+            activity.state += " " + std::to_string(score.home) + "–" + std::to_string(score.away) + " ";
+            activity.state += known ? score.away_code : "Away";
         }
         static constexpr const char* periods[] = {"1st", "2nd", "3rd", "OT"};
-        state += " · ";
-        state += score.period < 4 ? periods[score.period] : "OT" + std::to_string(score.period - 2);
+        if (!activity.state.empty()) {
+            activity.state += " · ";
+        }
+        activity.state += score.period < 4 ? periods[score.period] : "OT" + std::to_string(score.period - 2);
     }
-    return state;
+    return activity;
 }
 
 } // namespace DiscordRPCHandler
