@@ -35,6 +35,11 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 - **Live rink: penalties, the penalty box and offside.** The runtime now reports every penalty with the player, his number, what it was for and the minutes; who sits in the penalty box and how long he has left; a delayed offside; a goalie pulled for an extra skater; and which dot is the goalie. Read from the game's own event log and player variables (`documents/live-rink.md`). Needs the server update that accepts the new fields first.
 - Live rink, online: with two players of a team in the penalty box (5 on 3), or one of each team, all of them now leave the ice, not just one.
 
+## 0.4.20 — Show NHL 17 on Discord with CrossCrease
+
+- Discord shows the game cover, CrossCrease badge, 'Plays on CrossCrease' and elapsed time. This is on by default after updating when Discord Desktop is running and activity sharing is allowed. To opt out for this game, set General.crosscrease_discord_presence to false in user/config.json while the game is closed.
+- The runtime log is now nhl17_log.txt and includes CPU and GPU details. Launch and runtime logs hide personal paths.
+
 ## 0.4.19 — Less input lag, look for a match in F3, every stat on the live rink
 
 - **F3 panel: look for a match and chat with anyone.** The CrossCreaseNet friends panel is updated to 0.2.0: "Look for a match" posts that you want an Online Versus game, everyone's panel lists the posts with a Play button, and the poster gets Accept/Decline; you can also message players who are not your friends, with a setting to turn that off (on by default). Also fixes the game closing when "Make a sign-in code" or "Disconnect Discord" was clicked in the account page (panel f758d34). Checked on 1.00 with two clients against a local server and test ID service: chat both ways, the setting and the sign-in code without a crash, a post and Play arriving as Accept/Decline.
