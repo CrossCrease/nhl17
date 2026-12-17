@@ -9,6 +9,11 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 - Both 120 fps modes now target full refresh in real-time cutscenes and menus, including recovery when a frame misses its refresh.
 
 - Experimental 120 fps late frame recovery for offline play. A frame that just missed a refresh can complete before the next one. 60 fps keeps its existing timing.
+
+- Discord shows the match mode above the live score and period. The home team comes first. If either abbreviation is unavailable, the score uses Home and Away.
+- With a compatible game server, players can opt in to show their one-on-one Online Versus opponent on Discord. Set General.crosscrease_discord_opponents to true in user/config.json while the game is closed. This setting is off by default.
+
+- Experimental 120 fps late frame recovery for offline play. A frame that just missed a refresh can complete before the next one. The existing 60 and 120 fps choices keep their timing.
 - Optional RCAS sharpening at matching output resolution, including 900p scenes displayed at 1080p. Fixed the Vulkan output transition for FSR without sharpening. Added launch options for filtering, low-latency presentation and local frame and controller timing summaries.
 
 - **Live rink: penalties, the penalty box and offside.** The runtime now reports every penalty with the player, his number, what it was for and the minutes; who sits in the penalty box and how long he has left; a delayed offside; a goalie pulled for an extra skater; and which dot is the goalie. Read from the game's own event log and player variables (`documents/live-rink.md`). Needs the server update that accepts the new fields first.

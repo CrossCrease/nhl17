@@ -8,11 +8,14 @@
 
 #pragma once
 
+#include <string>
 #include <vector>
 
 #include "common/types.h"
 
 namespace CrossCreaseFriends {
+
+std::string DiscordActivity(bool names);
 
 // Starts the panel (once).
 void Start();
