@@ -4,6 +4,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- Type directly into single-line text dialogs including EASHL Drop-In room chat. Enter submits, Escape cancels and closing the keyboard with Circle no longer backs out of the room.
+
 - Invite CrossCreaseNet friends to your EASHL Drop-In dressing room from F3 or Triangle on base 1.00 with a compatible server.
 
 - Document how to retry a Drop-In 2v2 invite after both teammates select goalie.

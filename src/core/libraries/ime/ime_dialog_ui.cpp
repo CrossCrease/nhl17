@@ -395,6 +395,8 @@ ImeDialogUi::ImeDialogUi(ImeDialogState* state, OrbisImeDialogStatus* status,
     : state(state), status(status), result(result) {
 
     if (state && *status == OrbisImeDialogStatus::Running) {
+        native_input_active = !state->is_multi_line;
+        request_input_focus = native_input_active;
         kb_layout_selection = Libraries::Ime::ResolveInitialKbLayoutSelection(
             state->ext_option, state->panel_priority);
         last_nav_layout_selection = kb_layout_selection;
@@ -421,7 +423,7 @@ ImeDialogUi::~ImeDialogUi() {
 ImeDialogUi::ImeDialogUi(ImeDialogUi&& other) noexcept
     : state(other.state), status(other.status), result(other.result),
       first_render(other.first_render), accept_armed(other.accept_armed),
-      native_input_active(other.native_input_active),
+      pending_close(other.pending_close), native_input_active(other.native_input_active),
       pointer_navigation_active(other.pointer_navigation_active),
       edit_menu_popup(other.edit_menu_popup), menu_activate_armed(other.menu_activate_armed),
       l2_shortcut_armed(other.l2_shortcut_armed), request_input_focus(other.request_input_focus),
@@ -529,6 +531,7 @@ ImeDialogUi& ImeDialogUi::operator=(ImeDialogUi&& other) {
     result = other.result;
     first_render = other.first_render;
     accept_armed = other.accept_armed;
+    pending_close = other.pending_close;
     native_input_active = other.native_input_active;
     pointer_navigation_active = other.pointer_navigation_active;
     edit_menu_popup = other.edit_menu_popup;
@@ -673,6 +676,18 @@ void ImeDialogUi::Draw() {
     const bool ps4_typing_mode_active = !imgui_typing_mode_active;
     const VirtualPadSnapshot virtual_pad =
         ReadVirtualPadSnapshot(state->user_id, io.DeltaTime, !ps4_typing_mode_active);
+
+    using ButtonOffset = Libraries::Pad::OrbisPadButtonDataOffset;
+    constexpr u32 close_buttons =
+        static_cast<u32>(ButtonOffset::Cross) | static_cast<u32>(ButtonOffset::Circle);
+    if (pending_close != PendingClose::None) {
+        if ((virtual_pad.buttons & close_buttons) == 0) {
+            const bool cancel = pending_close == PendingClose::Cancel;
+            FinishDialog(cancel ? OrbisImeDialogEndStatus::UserCanceled : OrbisImeDialogEndStatus::Ok,
+                         cancel, cancel ? "Cancel" : "OK");
+        }
+        return;
+    }
 
     OrbisImePositionAndForm layout = state->panel_layout;
     const bool has_layout = state->panel_layout_valid;
@@ -820,7 +835,8 @@ void ImeDialogUi::Draw() {
 
         const bool controller_shortcuts_disabled =
             True(state->disable_device & OrbisImeDisableDevice::CONTROLLER);
-        const bool allow_osk_shortcuts = ps4_typing_mode_active && !controller_shortcuts_disabled;
+        const bool allow_osk_shortcuts =
+            (ps4_typing_mode_active || !state->is_multi_line) && !controller_shortcuts_disabled;
         OskPadInputState panel_pad_state{
             prev_virtual_buttons,
             prev_virtual_cross_down,
@@ -1116,6 +1132,10 @@ void ImeDialogUi::Draw() {
             SetWindowFontScale(std::max(ui_scale, metrics.input_font_scale));
         }
 
+        const bool keyboard_editing = native_input_active && !state->is_multi_line;
+        const bool submit = keyboard_editing && (IsKeyPressed(ImGuiKey_Enter, false) ||
+                                                IsKeyPressed(ImGuiKey_KeypadEnter, false));
+        const bool cancel = keyboard_editing && IsKeyPressed(ImGuiKey_Escape, false);
         bool input_hovered = false;
         if (state->is_multi_line) {
             input_hovered = DrawMultiLineInputText(metrics, pointer_navigation_active);
@@ -1202,7 +1222,7 @@ void ImeDialogUi::Draw() {
                                      metrics.close_pos.y + close_pad_y};
         draw->AddText(close_label_pos,
                       Libraries::Ime::ImeColorToImU32(state->style_config.color_text), kCloseLabel);
-        cancel_pressed = cancel_pressed || cancel_shortcut_pressed;
+        cancel_pressed = cancel_pressed || cancel_shortcut_pressed || cancel;
         const bool close_clicked = IsMouseClicked(ImGuiMouseButton_Left, false) && IsItemHovered();
         const int close_element_idx = element_index_for_target(PanelSelectionTarget::Close);
         if (pointer_navigation_active && close_clicked && close_element_idx >= 0) {
@@ -1301,7 +1321,7 @@ void ImeDialogUi::Draw() {
             }
         }
 
-        bool accept_pressed = false;
+        bool accept_pressed = submit;
         const auto text_length_utf16 = [&]() {
             const char* text = state->current_text.begin();
             const int byte_len = static_cast<int>(state->current_text.size());
@@ -1821,12 +1841,8 @@ void ImeDialogUi::Draw() {
 
         Dummy({metrics.kb_size.x, metrics.kb_size.y + metrics.padding_bottom});
 
-        if (accept_pressed) {
-            LOG_INFO(Lib_ImeDialog, "ImeDialog OK text(len={}): \"{}\"", state->current_text.size(),
-                     state->current_text.begin());
-            FinishDialog(OrbisImeDialogEndStatus::Ok, false, "OK");
-        } else if (cancel_pressed) {
-            FinishDialog(OrbisImeDialogEndStatus::UserCanceled, true, "Cancel");
+        if (accept_pressed || cancel_pressed) {
+            pending_close = accept_pressed ? PendingClose::Accept : PendingClose::Cancel;
         }
         CommitOskPadInputFrame(panel_input, panel_pad_state);
         lock_window_scroll();
@@ -1898,7 +1914,7 @@ bool ImeDialogUi::DrawInputText(const Libraries::Ime::ImePanelMetrics& metrics,
     PushStyleColor(ImGuiCol_FrameBgActive,
                    Libraries::Ime::ImeColorToImVec4(state->style_config.color_preedit));
     PushStyleColor(ImGuiCol_Text, Libraries::Ime::ImeColorToImVec4(state->style_config.color_text));
-    PushItemFlag(ImGuiItemFlags_NoNav, true);
+    PushItemFlag(ImGuiItemFlags_NoNav, !native_input_active);
     if (InputTextEx("##ImeDialogInput", placeholder, state->current_text.begin(),
                     state->max_text_length * 4 + 1, input_size, flags, InputTextCallback, this)) {
         state->input_changed = true;

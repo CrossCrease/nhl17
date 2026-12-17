@@ -6,6 +6,14 @@ SPDX-License-Identifier: GPL-2.0-or-later
 
 # CrossCrease NHL 17
 
+### EASHL Drop-In dressing room chat (development branch)
+
+In **Play Drop-In → Group Matchmaking**, press **V** (default Square binding)
+or **Square**. Type directly on the keyboard. Use **Backspace** to edit,
+**Enter** to send or **Escape** to discard. The on-screen keys still work
+with a controller. If you switch to those keys, click the text field to
+resume typing. The updated NHL 17 game server shows your own sent lines too.
+
 ### CrossCreaseNet team challenges (development branch)
 
 On base game 1.00, open **F3**, hover over a friend and choose **VS**.
