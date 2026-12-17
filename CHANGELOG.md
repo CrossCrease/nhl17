@@ -4,6 +4,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- Add the CrossCrease logo to the NHL 17 cover in Discord Rich Presence.
+
 - Show 'Plays on CrossCrease' below the NHL 17 title in Discord Rich Presence.
 
 - Discord Rich Presence shows NHL 17, its cover and elapsed play time when Discord Desktop is running and activity sharing is enabled. New Windows installations enable this by default.

@@ -20,6 +20,8 @@ void RPC::setStatusPlaying(const std::string& game_name) {
     rpc.details = "Plays on CrossCrease";
     rpc.largeImageKey = "cover";
     rpc.largeImageText = game_name.c_str();
+    rpc.smallImageKey = "https://crosscrease.com/assets/apple-touch-icon.png";
+    rpc.smallImageText = "CrossCrease";
     rpc.startTimestamp = startTimestamp;
     Discord_UpdatePresence(&rpc);
 }
