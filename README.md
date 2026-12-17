@@ -6,6 +6,18 @@ SPDX-License-Identifier: GPL-2.0-or-later
 
 # CrossCrease NHL 17
 
+### Private Online Team Play (base 1.00 development branch)
+
+Sign in to CrossCreaseNet and open **Online Team Play → Play With Friends
+→ Invite to Game**. Select friends and send, or use **F3** from team
+selection. Friends need a linked account, the same base game and a
+compatible runtime. Allow a few seconds for the list to refresh. Choose
+sides, lock positions and have both captains select Ready.
+
+Private invites are unranked even when the game shows Ranked. The separate
+F3 2v2 challenge still uses Quick Match. Keep the compatibility XML with
+the runtime when updating.
+
 ### EASHL career counts (development branch)
 
 With a compatible server on base 1.00, open Player Progression or Club

@@ -18,6 +18,20 @@
     <ID>CUSA04326</ID>
     <ID>CUSA04330</ID>
   </TitleID>
+  <!--
+    CUSA04326 01.00 uses the request manager at [rbp-0x48] in the clear loop.
+    Preserve the recent callbacks using the same bounded check described above.
+    The 100-byte helper fits in mapped RX alignment padding after 0x3cdadf4.
+    The counter and manager pointer use RW padding after .bss (end 0x48b4b84).
+    Return to 0x120f07d after recording, 0x120efd8 to release or 0x120eff8 to keep.
+  -->
+  <Metadata Title="NHL 17" Name="CrossCrease invite login fix" Author="CrossCrease" PatchVer="1.0" AppVer="01.00" AppElf="eboot.bin" isEnabled="true">
+    <PatchList>
+      <Line Type="bytes" Address="0x040dae00" Value="8b87a00000008905849dbd0048893d859dbd00554889e541574156534883ec18e9584253fdcccccc4d8b6e08488b45b8483b05619dbd0075228b88a00000002b0d4b9dbd0083f9087711418b453c2b053c9dbd007e05e99d4153fd498b7d18e9744153fd"/>
+      <Line Type="bytes" Address="0x0160efd0" Value="e953beac02909090"/>
+      <Line Type="bytes" Address="0x0160f070" Value="e98bbdac029090909090909090"/>
+    </PatchList>
+  </Metadata>
   <Metadata Title="NHL 17" Name="CrossCrease invite login fix" Author="CrossCrease" PatchVer="1.0" AppVer="01.08" AppElf="eboot.bin" isEnabled="true">
     <PatchList>
       <Line Type="bytes" Address="0x01617060" Value="8b87a000000089059c4e750348893d9d4e7503554889e541574156534883ec18e9b8480500cccccc4d8b6e08488b45b8483b05794e750375228b88a00000002b0d634e750383f9087711418b453c2b05544e75037e05e9fd470500498b7d18e9d4470500"/>

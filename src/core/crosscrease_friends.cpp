@@ -79,7 +79,17 @@ void Start() {
         {"dropin", "EASHL Drop-In", "Unranked invite. EASHL > Play Drop-In > Solo Quick Match."},
         {"otp2", "Online Team Play 2v2", "4/4 ready. Ranked OTP Quick Match is unranked here. Pick sides together."},
         {"dropin2", "EASHL Drop-In 2v2", "4/4 ready. Unranked. EASHL > Play Drop-In > Solo Quick Match. One goalie per side."}};
-    host.post = [](const Json& request) { return Post(request); };
+    host.post = [](const Json& request) {
+        if (request.value("op", "") == "state") {
+            auto state = request;
+            state["privateOtp"] = true;
+            auto reply = Post(state);
+            if (reply.status != 400) {
+                return reply;
+            }
+        }
+        return Post(request);
+    };
     host.capture_changed = CaptureChanged;
     host.log = [](const std::string& line) { LOG_INFO(Lib_NpManager, "{}", line); };
     CrossCrease::FriendsPanel::Start(std::move(host));

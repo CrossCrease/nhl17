@@ -4,6 +4,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- Restore Online Team Play invitations for base 1.00 with a compatible server. Share eligible friends between the picker and CrossCreaseNet, label private sessions and preserve recent login callbacks during invite cleanup.
+
 - Show read-only career totals in Player and Club Progression with a compatible base-game server and avoid the empty badge grid lock.
 - Populate the base-game Ranked Online Team Play tile after delayed stats and missing avatar responses.
 

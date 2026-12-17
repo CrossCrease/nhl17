@@ -58,13 +58,15 @@ void NpHandler::OnWebApiPushEvent(s32 user_id, const ShadNet::NotifyWebApiPushEv
         std::string session_id, invitation_id;
         int64_t valid_until = 0;
         bool dressing_room = false;
+        bool otp = false;
         for (const auto& kv : n.extdData) {
             if (kv.first == "sessionId") {
                 session_id = kv.second;
             } else if (kv.first == "invitationId") {
                 invitation_id = kv.second;
             } else if (kv.first == "crosscreaseRoom") {
-                dressing_room = kv.second == "dropin";
+                otp = kv.second == "otp";
+                dressing_room = otp || kv.second == "dropin";
             } else if (kv.first == "validUntil") {
                 valid_until = std::strtoll(kv.second.c_str(), nullptr, 10);
             }
@@ -86,7 +88,7 @@ void NpHandler::OnWebApiPushEvent(s32 user_id, const ShadNet::NotifyWebApiPushEv
                 v.push_back(std::move(inv));
             }
             ImGui::InvitationPrompt::Push(user_id, invitation_id, session_id, n.fromNpid,
-                                          dressing_room);
+                                          dressing_room, otp);
         }
     }
 }
