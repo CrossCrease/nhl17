@@ -4,6 +4,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- Show 'Plays on CrossCrease' below the NHL 17 title in Discord Rich Presence.
+
 - Discord Rich Presence shows NHL 17, its cover and elapsed play time when Discord Desktop is running and activity sharing is enabled. New Windows installations enable this by default.
 
 - Runtime and launch logs hide personal paths. Run summaries no longer record full commands or directory names.

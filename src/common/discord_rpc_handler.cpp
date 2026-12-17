@@ -17,6 +17,7 @@ void RPC::init() {
 
 void RPC::setStatusPlaying(const std::string& game_name) {
     DiscordRichPresence rpc{};
+    rpc.details = "Plays on CrossCrease";
     rpc.largeImageKey = "cover";
     rpc.largeImageText = game_name.c_str();
     rpc.startTimestamp = startTimestamp;
