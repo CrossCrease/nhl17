@@ -46,6 +46,7 @@
                     "console_language":  1,
                     "dev_kit_mode":  false,
                     "crosscrease_discord_presence":  true,
+                    "crosscrease_discord_opponents":  false,
                     "extra_dmem_in_mbytes":  0,
                     "extra_fmem_in_mbytes":  0,
                     "font_dir":  "",
