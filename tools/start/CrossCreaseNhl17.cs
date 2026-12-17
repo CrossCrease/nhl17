@@ -39,6 +39,16 @@ namespace CrossCrease.Nhl17
 
     static class Program
     {
+        static readonly Regex HostPath = new Regex(
+            @"(https?://)|(?:[\\/](?:home|users)[\\/]|[a-z]:[\\/]|[\\/]{2}|(?:^|(?<=[\s""'=([{<,:;]))[\\/](?!app0/|dev/|sce_sys/|system/|\s|$))[^\r\n]*",
+            RegexOptions.IgnoreCase | RegexOptions.Multiline | RegexOptions.CultureInvariant);
+
+        static string RedactPaths(string text)
+        {
+            return HostPath.Replace(text, match => match.Groups[1].Success
+                ? match.Value : "<path>");
+        }
+
         static readonly Regex OnlineIdPattern = new Regex("^[a-zA-Z0-9_-]{3,16}$");
         static readonly Regex ServerPattern = new Regex("^[a-zA-Z0-9.:-]+$");
         static readonly string[] Switches = { "BaseOnly", "AllowMultipleInstances" };
@@ -135,7 +145,7 @@ namespace CrossCrease.Nhl17
         static void Log(string message)
         {
             if (log == null) return;
-            try { log.WriteLine(DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + "  " + message); } catch { }
+            try { log.WriteLine(DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + "  " + RedactPaths(message)); } catch { }
         }
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string name);
@@ -217,8 +227,7 @@ namespace CrossCrease.Nhl17
             if (!File.Exists(exe)) throw new Failure("The emulator is missing: " + exe + ". Reinstall the NHL 17 runtime from the launcher.");
             string gamePath = Path.GetFullPath(game);
             if (!File.Exists(gamePath) && !Directory.Exists(gamePath)) throw new Failure("The game was not found: " + gamePath);
-            Log("Game " + gamePath + (baseOnly ? " (base game)" : "") + "; data " + dataPath + "; server " + server + "; online ID " + onlineId +
-                "; resolution " + resolution + "; frame rate " + frameRate);
+            Log((baseOnly ? "Base game" : "Game") + "; server " + server + "; resolution " + resolution + "; frame rate " + frameRate);
 
             foreach (var running in Process.GetProcessesByName("shadPS4"))
             {
@@ -329,7 +338,7 @@ namespace CrossCrease.Nhl17
                     environment.Remove(name);
                 password = "";
 
-                Log("Starting " + exe + " " + arguments);
+                Log("Starting runtime.");
                 DateTime started = DateTime.Now;
                 using (var process = Process.Start(start))
                 {
@@ -338,7 +347,7 @@ namespace CrossCrease.Nhl17
                         Pump(process.StandardError.BaseStream, Path.Combine(artifacts, "online.stderr.log"))
                     };
                     File.WriteAllText(Path.Combine(artifacts, "online.pid"), process.Id.ToString(CultureInfo.InvariantCulture) + "\r\n");
-                    WriteRunInfo(Path.Combine(artifacts, "online.run.json"), process.Id, started, exe, gamePath, arguments, config, hostOverrides, patchFile, resolution);
+                    WriteRunInfo(Path.Combine(artifacts, "online.run.json"), process.Id, started, exe, config, patchFile, resolution);
                     Log("Game process " + process.Id + " started; waiting for it to close.");
                     process.WaitForExit();
                     foreach (var pump in pumps) pump.Join(5000);
@@ -353,7 +362,7 @@ namespace CrossCrease.Nhl17
                         Directory.CreateDirectory(Path.GetDirectoryName(crashFile));
                         File.WriteAllText(crashFile, string.Join("\n", new[] {
                             "format=1", "kind=exit", "code=0x" + exitCode.ToString("x8", CultureInfo.InvariantCulture), "address=",
-                            "time=" + DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture), "log=shad_log.txt" }) + "\n");
+                            "time=" + DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture), "log=nhl17_log.txt" }) + "\n");
                     }
                 }
             }
@@ -385,7 +394,7 @@ namespace CrossCrease.Nhl17
             string backupRoot = Path.Combine(dataPath, "save-backups");
             string backup = Path.Combine(backupRoot, DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-before-base-game");
             foreach (var save in saves) CopyDirectory(save.FullName, Path.Combine(backup, save.Parent.Name, "savedata"));
-            Log("Backed up the saves to " + backup + ".");
+            Log("Backed up the saves.");
             var old = new DirectoryInfo(backupRoot).GetDirectories();
             Array.Sort(old, (a, b) => string.CompareOrdinal(b.Name, a.Name));
             for (int i = 5; i < old.Length; i++) old[i].Delete(true);
@@ -433,15 +442,25 @@ namespace CrossCrease.Nhl17
         {
             var thread = new Thread(() =>
             {
-                try { using (var to = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.ReadWrite)) { var buffer = new byte[16384]; int read; while ((read = from.Read(buffer, 0, buffer.Length)) > 0) { to.Write(buffer, 0, read); to.Flush(); } } }
+                try
+                {
+                    using (var reader = new StreamReader(from, Utf8))
+                    using (var to = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.ReadWrite))
+                    using (var writer = new StreamWriter(to, Utf8) { AutoFlush = true })
+                    {
+                        string line;
+                        while ((line = reader.ReadLine()) != null)
+                            writer.WriteLine(RedactPaths(line));
+                    }
+                }
                 catch (Exception error) { Log("Could not record " + path + ": " + error.Message); }
             }) { IsBackground = true };
             thread.Start();
             return thread;
         }
 
-        static void WriteRunInfo(string path, int processId, DateTime started, string exe, string gamePath, string arguments,
-            Dictionary<string, object> config, string hostOverrides, string patchFile, string resolution)
+        static void WriteRunInfo(string path, int processId, DateTime started, string exe,
+            Dictionary<string, object> config, string patchFile, string resolution)
         {
             string hash;
             using (var sha = SHA256.Create())
@@ -451,10 +470,8 @@ namespace CrossCrease.Nhl17
             var info = new Dictionary<string, object>();
             info["ProcessId"] = processId;
             info["StartedUtc"] = started.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture);
-            info["Executable"] = exe;
+            info["Executable"] = Path.GetFileName(exe);
             info["ExecutableSha256"] = hash;
-            info["Game"] = gamePath;
-            info["Arguments"] = arguments;
             info["Validation"] = false;
             info["FrameStats"] = false;
             info["ProfileScopes"] = false;
@@ -467,10 +484,8 @@ namespace CrossCrease.Nhl17
                 object value;
                 info[pair[0]] = gpu.TryGetValue(pair[1], out value) ? value : null;
             }
-            info["NetworkCaptureDirectory"] = null;
-            info["NetworkHostOverridesJson"] = hostOverrides;
             info["Resolution"] = resolution;
-            info["PatchFile"] = patchFile ?? "";
+            info["PatchEnabled"] = !string.IsNullOrEmpty(patchFile);
             info["StartProgram"] = "crosscrease-nhl17.exe";
             info["Wine"] = WineVersion();
             WriteJson(path, info);

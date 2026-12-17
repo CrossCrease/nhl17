@@ -107,7 +107,7 @@ try {
         $caught = (Test-Path -LiteralPath $crashFile) -and ((Get-Item -LiteralPath $crashFile).LastWriteTime -ge $gameProcess.StartTime)
         if ($gameProcess.ExitCode -ne 0 -and -not $caught) {
             $lines = 'format=1', 'kind=exit', ('code=0x{0:x8}' -f $gameProcess.ExitCode), 'address=',
-                ('time=' + [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')), 'log=shad_log.txt'
+                ('time=' + [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')), 'log=nhl17_log.txt'
             New-Item -ItemType Directory -Path (Split-Path -Parent $crashFile) -Force | Out-Null
             [IO.File]::WriteAllText($crashFile, ($lines -join "`n") + "`n")
         }

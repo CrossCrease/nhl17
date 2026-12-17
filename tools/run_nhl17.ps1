@@ -144,10 +144,8 @@ try {
     [ordered]@{
         ProcessId = $process.Id
         StartedUtc = $process.StartTime.ToUniversalTime().ToString('o')
-        Executable = $exe
+        Executable = [IO.Path]::GetFileName($exe)
         ExecutableSha256 = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
-        Game = $gamePath
-        Arguments = $arguments
         Validation = [bool]$Validation
         FrameStats = [bool]($FrameStats -or $ProfileScopes)
         ProfileScopes = [bool]$ProfileScopes
@@ -161,9 +159,7 @@ try {
         InternalWidth = $config.GPU.internal_screen_width
         InternalHeight = $config.GPU.internal_screen_height
         PresentMode = $config.GPU.present_mode
-        NetworkCaptureDirectory = $values.SHADPS4_NET_CAPTURE_DIR
-        NetworkHostOverridesJson = $values.SHADPS4_NET_HOST_OVERRIDES_JSON
-        PatchFile = $resolvedPatchFile
+        PatchEnabled = [bool]$resolvedPatchFile
     } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $artifacts "$Label.run.json")
     [pscustomobject]@{ ProcessId = $process.Id; Label = $Label; Validation = [bool]$Validation }
 } finally {

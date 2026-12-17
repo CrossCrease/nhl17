@@ -76,8 +76,8 @@ You can configure the emulator by editing the `config.json` file found in the `u
     - By default, the emulator will skip same lines for `maxSkipDuration` milliseconds.
   - `append`: Append log to the existing file (`true`/`false`)
       - By default, the emulator will overwrite the log file. (it can also be by-passed with CLI `--log-append`)
-  - `separate`: Write log to `log/{GAME ID}.log` instead of `log/shad_log.txt` (`true`/`false`)
-      - By default, the emulator use `log/shad_log.txt`.
+  - `separate`: Write log to `log/{GAME ID}.log` instead of `log/nhl17_log.txt` (`true`/`false`)
+      - By default, the emulator use `log/nhl17_log.txt`.
   - `max_skip_duration`: Amount of time in which identical lines will not be logged (milliseconds).
       - By default, 5'000 milliseconds.
   - `size_limit`: Size limit for log files (bytes).
@@ -106,7 +106,7 @@ This section will provide some preliminary steps to take and tips on what to do 
 <summary>When a game crashes and breaks in the debugger</summary>
 
 1. Analyze the log
-   - A console will open by default when you launch the emulator. It shows the same log messages that go into the log files found at `<emulator executable>/user/log/{shadps4.log, shad_log.txt, {GAME ID}.log}`.
+   - A console will open by default when you launch the emulator. It shows the same log messages that go into the log files found at `<emulator executable>/user/log/{shadps4.log, nhl17_log.txt, {GAME ID}.log}`.
 
    - It is recommended that you start analyzing the log bottom-up first:
      - Are there any critical or error-level messages at the end of the log that would point to a reason for the game crashing?

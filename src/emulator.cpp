@@ -100,6 +100,9 @@ void Emulator::Shutdown() {
         return;
     }
     Common::Log::Flush();
+#ifdef ENABLE_DISCORD_RPC
+    Common::Singleton<DiscordRPCHandler::RPC>::Instance()->shutdown();
+#endif
     Libraries::SaveData::Backup::StopThread();
     Storage::DataBase::Instance().Close();
     play_time_thread.request_stop();
@@ -447,9 +450,7 @@ void Emulator::Run(std::filesystem::path file, std::vector<std::string> args,
 
     EmulatorSettings.Load(id);
     // Switch to configured log
-    Common::Log::Switch((!id.empty() && EmulatorSettings.IsLogSeparate()) ? id + ".log"
-                                                                          : "shad_log.txt",
-                        append_log);
+    Common::Log::Switch(append_log);
 
     auto guest_eboot_path = "/app0/" + eboot_name.generic_string();
 
@@ -700,7 +701,7 @@ void Emulator::Run(std::filesystem::path file, std::vector<std::string> args,
         if (rpc->getRPCEnabled() == false) {
             rpc->init();
         }
-        rpc->setStatusPlaying(game_info.title, id);
+        rpc->setStatusPlaying(game_info.title);
     }
 #endif
 
