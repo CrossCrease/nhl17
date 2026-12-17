@@ -54,6 +54,7 @@ class InvitationDialogUi final : public ImGui::Layer {
         std::string invitation_id;
     };
     struct PendingSend {
+        bool dressing_room = false;
         std::atomic<bool> done{false};
         std::atomic<bool> success{false};
         std::vector<std::string> sent_npids;

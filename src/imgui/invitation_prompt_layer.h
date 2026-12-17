@@ -21,7 +21,8 @@ namespace ImGui::InvitationPrompt {
 
 // Queue an accept/decline prompt for a received session invitation. Thread-safe; deduplicates on
 // invitation_id (a re-pushed invite replaces the older prompt).
-void Push(s32 user_id, std::string invitation_id, std::string session_id, std::string from_npid);
+void Push(s32 user_id, std::string invitation_id, std::string session_id, std::string from_npid,
+          bool dressing_room);
 
 // Drop a queued prompt (e.g. the invite was consumed through the RECV dialog instead).
 // Thread-safe,no-op if not present.

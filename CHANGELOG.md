@@ -4,6 +4,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- Invite CrossCreaseNet friends to your EASHL Drop-In dressing room from F3 or Triangle on base 1.00 with a compatible server.
+
 - Document how to retry a Drop-In 2v2 invite after both teammates select goalie.
 
 - Invite two teams of two through CrossCreaseNet in base-game Online Team Play and EASHL Drop-In. F3 shows when all four players can search.

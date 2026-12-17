@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <algorithm>
+#include <crosscrease/friends_panel.h>
 #include <string>
 #include <thread>
 #include <utility>
@@ -18,6 +19,7 @@
 #include "core/libraries/np/np_web_api/np_web_api.h"
 #include "core/libraries/system/commondialog.h"
 #include "imgui/imgui_std.h"
+#include "imgui/shadnet_notifications_layer.h"
 
 static constexpr ImVec2 BUTTON_SIZE{130.0f, 30.0f};
 
@@ -103,7 +105,12 @@ void InvitationDialogUi::Draw() {
                 state->sent_online_ids = std::move(finished->sent_npids);
                 state->sent_account_ids = std::move(finished->sent_account_ids);
             }
-            Finish(Result::OK);
+            if (finished->dressing_room) {
+                ShadNetNotify::Push(ShadNetNotify::Kind::Info,
+                                    ok ? "EASHL dressing room invitation sent."
+                                       : "Room invite failed. Check F3 and try again in 15 seconds.");
+            }
+            Finish(!ok && finished->dressing_room ? Result::USER_CANCELED : Result::OK);
             return;
         }
     }
@@ -135,16 +142,31 @@ void InvitationDialogUi::Draw() {
         Separator();
         Spacing();
 
+        std::vector<std::string> invitees;
+        const bool room = send_mode &&
+                          CrossCrease::FriendsPanel::RoomInvitees(state->session_id, invitees);
         if (send_mode) {
-            if (!state->session_id.empty()) {
+            if (room) {
+                TextUnformatted("CrossCreaseNet - EASHL Drop-In");
+            } else if (!state->session_id.empty()) {
                 TextWrapped("Session: %s", state->session_id.c_str());
             }
             if (state->user_editable) {
                 TextWrapped("Select friends to invite:");
                 auto& np = Libraries::Np::NpHandler::GetInstance();
-                const auto friend_list = np.GetFriendList(static_cast<s32>(state->user_id));
+                auto friend_list = np.GetFriendList(static_cast<s32>(state->user_id));
+                if (room) {
+                    friend_list.friends.clear();
+                    for (const auto& name : invitees) {
+                        friend_list.friends.push_back({name, true});
+                    }
+                    std::erase_if(state->selected_npids, [&](const auto& name) {
+                        return std::find(invitees.begin(), invitees.end(), name) == invitees.end();
+                    });
+                }
                 if (friend_list.friends.empty()) {
-                    TextDisabled("No friends available. Add friends from the friends overlay.");
+                    TextDisabled(room ? "No available friends in NHL 17. Open F3 to check friends."
+                                      : "No friends available. Add friends from the friends overlay.");
                 } else {
                     SetNextItemWidth(-1.0f);
                     InputTextWithHint("##invitation_friend_filter", "Search friends",
@@ -246,6 +268,7 @@ void InvitationDialogUi::Draw() {
                     to.push_back(std::to_string(id));
                 }
                 auto pending = std::make_shared<PendingSend>();
+                pending->dressing_room = room;
                 pending->sent_npids = sent_npids;
                 pending->sent_account_ids = state->account_ids;
                 pending_send = pending;

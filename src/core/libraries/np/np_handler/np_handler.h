@@ -147,6 +147,7 @@ public:
         std::string to_npid;                  // local recipient / accepter
         int64_t valid_until = 0;              // ms since epoch; 0 = never expires
         OrbisNpAccountId from_account_id = 0; // sender account id (0 = unknown)
+        bool dressing_room = false;
     };
     // Pending invitations stashed for a local user (newest last), populated on arrival.
     std::vector<PendingInvitation> GetPendingInvitations(s32 user_id) const;
