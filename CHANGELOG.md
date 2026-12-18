@@ -4,6 +4,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- Document NHL 17 replay slot checks and local playback verification.
+
 - Record live online goal extraction and frame timing tests.
 
 - Document scoreless Action Tracker rendering and local standby timings.

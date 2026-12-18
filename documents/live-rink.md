@@ -587,3 +587,45 @@ took 32 ms during play. These observations lack a matched control and
 exclude internet transfer. The old test server rejected extended rink
 reports. The local archive used the current parser on the client reports
 in parallel. Public delivery and rapid consecutive goals remain unverified.
+
+### 2026-12-18 - NHL 17 1.00 replay playback and slot eligibility
+
+The same offline profile offered Toronto instead of Detroit on a later
+Play Now date. Verified the two English 720p CPU selection labels at
+native resolution. Cycling the home team until the selected label matched
+restored the intended matchup. Compare all 38 roster entries again before
+mapping. This only establishes the Anaheim at Detroit test pairing.
+
+Four native playback attempts exited in isolated workers, three with the
+reviewed second-period goal and one with the first-period goal. In each
+case the shot was recorded before all source skaters had taken a shift.
+The fourth failure occurred even with every required skater in the later
+catalog. Coordinate agreement at a bench seat and a successful 170-frame
+decode are insufficient. Compare first observed active poses to the start
+of each candidate slot. This rule excludes the four crashed attempts and the earlier frozen
+render. All three successful deliveries pass it. This is a correlation. The crash mechanism is still unproven.
+
+A new first-period render used the later 12:15 shot, after all required
+skaters had taken a shift. It verified 63 mapped records and no stale
+records, then delivered a 3,905,348-byte clip via authenticated loopback
+PUT in 19.25 seconds from warm assignment. Cold preparation took several
+minutes. Comparing the complete mapped files to the extracted scenes
+confirmed 2,752 active poses for the first goal and 2,720 for the second
+over 170 frames each, including puck motion. Both played on the local
+website and in the launcher.
+
+The reviewed second-period goal used a 15:57 shot after all required
+skaters had taken a shift. It verified 60 mapped blocks and zero stale
+blocks and delivered 3,276,785 bytes in 18.47 seconds once ready. All
+2,720 active poses and puck transfers matched over 170 frames. Both
+remaining goals needed separate offline workers. The local website and
+launcher each played the three resulting clips in sequence, closed the
+player, and opened each saved goal by its original period and clock.
+
+Local playback test with a separate five-goal archive on Windows. The
+website and launcher queued and played all five real clips, then dismissed
+the player. All five archived links decoded and played in each client.
+The test used delayed delivery and HTTP range reads on loopback with
+existing video. It does not measure renderer throughput or internet
+latency. The public website has no video player in the deployed Matches
+script. No deployment or production test.
