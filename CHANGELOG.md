@@ -4,6 +4,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- On Windows builds using the MSVC standard library, split large CPU-backed texture uploads into four parallel copies to reduce stalls without changing texture quality.
+
 - Add a breakdown of slow GPU command batches to optional performance scope logs, including texture staging, shader work and waits.
 
 - Skip unused shader patch lookups and repeated shader binary reads. Move compiled data to the cache writer, drain pending writes at shutdown and avoid redundant Vulkan progress queries after successful waits.

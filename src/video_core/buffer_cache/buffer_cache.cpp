@@ -2,10 +2,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cstdlib>
 #include <chrono>
 #include <cstring>
+#ifdef _MSC_VER
+#include <execution>
+#endif
 #include <magic_enum/magic_enum.hpp>
 #include <xxhash.h>
 
@@ -334,7 +338,21 @@ std::pair<const Buffer*, u64> BufferCache::ObtainBufferForImage(VAddr device_add
     }
     const auto staging = staging_pool.Request(size, VideoCore::MemoryType::HostUncached,
                                               instance.StorageMinAlignment());
-    memory->CopySparseMemory(device_addr, staging.mapped, staging.size);
+#ifdef _MSC_VER
+    // The MSVC parallel backend joins before Flush and uses the existing system worker pool.
+    if (size >= 1_MB) {
+        constexpr std::array<u32, 4> parts{0, 1, 2, 3};
+        const u64 stride = Common::AlignDown(staging.size / parts.size(), Core::GUEST_PAGE_SIZE);
+        std::for_each(std::execution::par, parts.begin(), parts.end(), [&](u32 part) {
+            const u64 offset = stride * part;
+            const u64 length = part == parts.back() ? staging.size - offset : stride;
+            memory->CopySparseMemory(device_addr + offset, staging.mapped + offset, length);
+        });
+    } else
+#endif
+    {
+        memory->CopySparseMemory(device_addr, staging.mapped, staging.size);
+    }
     staging.Flush();
     return {staging.buffer, staging.offset};
 }

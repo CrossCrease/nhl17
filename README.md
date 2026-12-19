@@ -65,6 +65,8 @@ CrossCrease never includes or downloads game files, console firmware, keys or sa
 
 ### Frame rate, image quality and controller response
 
+On MSVC and clang-cl builds, CPU-backed texture uploads of at least 1 MiB use four disjoint copy ranges. They finish before the staging buffer is flushed. Smaller transfers and other toolchains retain the serial copy. GPU-modified textures keep their existing synchronization path. No graphics setting changes are required.
+
 With `-ProfileScopes`, each `Command slice` line describes one GPU command processor task that took at least 4 ms of host time. Compare its end time (`at_ms`) with frame timing samples. Draw and dispatch times include nested work such as texture preparation, compilation and synchronization, so do not sum the fields. `staged_bytes` and `stage_ms` cover CPU-backed texture staging. These measurements exclude time executing on the GPU itself except where the host waits for it.
 
 The runtime caches shaders and pipelines locally for later launches. The first time a scene uses a new shader, compilation can still interrupt play. Keep the game profile and its cache between runs. For diagnosis, use `tools/run_nhl17.ps1 -BaseOnly -Resolution 900p -FrameRate 60 -Presentation paced -ProfileScopes -FrameStats` with an isolated 1.00 profile. Compare the same matchup and camera twice, checking `Preloaded`, `CompileShaderModule`, `CompileGraphicsPipeline` and `SemaphoreWait` in the runtime log. Profiling adds overhead. Use a separate test profile for an empty cache so the player's cache stays intact.
