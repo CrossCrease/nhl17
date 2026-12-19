@@ -182,14 +182,16 @@ void Liverpool::Process(std::stop_token stoken) {
                                  "syncs={} sync_ms={:.3f} waits={} wait_ms={:.3f} "
                                  "submits={} submit_ms={:.3f} images={} image_ms={:.3f} "
                                  "staged_bytes={} stage_ms={:.3f} tile_pipelines={} tile_ms={:.3f} "
-                                 "allocations={} alloc_ms={:.3f}",
+                                 "allocations={} alloc_ms={:.3f} lookups={} lookup_ms={:.3f} "
+                                 "tracks={} track_ms={:.3f} protects={} protect_ms={:.3f}",
                                  curr_qid, ms(end - start), ms(end.time_since_epoch()),
                                  p.draws.calls, p.draws.ms, p.dispatches.calls, p.dispatches.ms,
                                  p.shaders.calls, p.shaders.ms, p.pipelines.calls, p.pipelines.ms,
                                  p.recording.calls, p.recording.ms, p.waits.calls, p.waits.ms,
                                  p.submits.calls, p.submits.ms, p.images.calls, p.images.ms,
                                  p.staged_bytes, p.staging.ms, p.tiling.calls, p.tiling.ms,
-                                 p.allocation.calls, p.allocation.ms);
+                                 p.allocation.calls, p.allocation.ms, p.lookup.calls, p.lookup.ms,
+                                 p.tracking.calls, p.tracking.ms, p.protection.calls, p.protection.ms);
                     }
                 }
             }

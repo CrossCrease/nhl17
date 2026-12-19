@@ -4,6 +4,9 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- Check the starting address first for exact texture matches and avoid temporary allocations when checking image edges within one memory page. Command profiling now separates lookup, tracking and protection time.
+- Keep frame-rate changes in timing.log so gameplay measurements can exclude half-rate cutscenes and transitions.
+
 - On Windows builds using the MSVC standard library, split large CPU-backed texture uploads into four parallel copies to reduce stalls without changing texture quality.
 
 - Add a breakdown of slow GPU command batches to optional performance scope logs, including texture staging, shader work and waits.

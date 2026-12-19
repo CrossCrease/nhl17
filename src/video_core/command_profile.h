@@ -10,6 +10,7 @@ namespace VideoCore {
 struct CommandProfile {
     Common::PerformanceTotal draws, dispatches, shaders, pipelines, recording, waits, submits;
     Common::PerformanceTotal images, staging, tiling, allocation;
+    Common::PerformanceTotal lookup, tracking, protection;
     u64 staged_bytes{};
 
     static CommandProfile& Current() {

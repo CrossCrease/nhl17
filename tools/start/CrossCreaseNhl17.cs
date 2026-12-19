@@ -405,7 +405,7 @@ namespace CrossCrease.Nhl17
             try
             {
                 if (!File.Exists(source) || File.GetLastWriteTime(source) < started) return;
-                var metrics = new Regex(@"(?:Frame stats: frames=|Frame pacing \(|Pad reads in 5 s:|Input latency summary over |Present timing (?:ready|paced):)");
+                var metrics = new Regex(@"(?:Flip rate: handle=\d+ rate=\d+|Frame stats: frames=|Frame pacing \(|Pad reads in 5 s:|Input latency summary over |Present timing (?:ready|paced):)");
                 using (var output = new StreamWriter(Path.Combine(session, "timing.log"), false, Utf8))
                     foreach (var line in File.ReadLines(source))
                     {
