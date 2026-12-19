@@ -4,6 +4,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- Invite CrossCreaseNet players who are not your friends: VS and Invite show for every available player in the F3 player list and search, and the dressing room picker lists them after your friends. Turn it off under Your ID in F3. Needs a compatible ID service and game server.
+
 - Show Unranked in base 1.00 Play With Friends settings. Retry compressed file overlays with zlib when the first encoding exceeds the original space.
 
 - Restore Online Team Play invitations for base 1.00 with a compatible server. Share eligible friends between the picker and CrossCreaseNet, label private sessions and preserve recent login callbacks during invite cleanup.

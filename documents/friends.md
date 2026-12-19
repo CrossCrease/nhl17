@@ -9,7 +9,7 @@ old keys (`hotkey_emulator_settings = f3`, `hotkey_toggle_friends = f2`) is swap
 
 On NHL 17 base 1.00, open EASHL > Play Drop-In > Group Matchmaking.
 Once the room opens, press F3 and hover an online friend for **Invite**,
-or use Triangle and select them in the game picker. Allow a few seconds
+open **NHL 17 players** to invite someone who is not a friend, or use Triangle and select them in the game picker. Allow a few seconds
 for the server to publish the room. Both players need linked CrossCrease IDs
 and the same game version. Accept the CrossCreaseNet invitation to join,
 choose different positions and let the room leader start matchmaking.
@@ -32,7 +32,8 @@ Club membership and Club Seasons rooms use their existing paths.
 - The server (`crosscrease-server17`, branch `friends`) forwards the panel's requests to the
   shared CrossCrease ID service and pairs friends with an accepted challenge only with each other
   in Online Versus matchmaking.
-- Challenges only between friends in the same game and the same game version (panel: `CanPlay`;
+- Challenges only between players in the same game and the same game version, friends or not unless the other
+  player takes invites from friends only (panel: `CanPlay`;
   ID service: "is playing another game"). Friends in other games are listed with their game and
   name there, but have no VS button.
 - Text: the ImGui font atlas uses FreeType with light hinting (sharp small text, owner rule

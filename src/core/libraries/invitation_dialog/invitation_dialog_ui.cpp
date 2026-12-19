@@ -154,7 +154,7 @@ void InvitationDialogUi::Draw() {
                 TextUnformatted("CrossCreaseNet");
             }
             if (state->user_editable) {
-                TextWrapped("Select friends to invite:");
+                TextWrapped(room ? "Select players to invite:" : "Select friends to invite:");
                 auto& np = Libraries::Np::NpHandler::GetInstance();
                 auto friend_list = np.GetFriendList(static_cast<s32>(state->user_id));
                 if (room) {
@@ -167,11 +167,11 @@ void InvitationDialogUi::Draw() {
                     });
                 }
                 if (friend_list.friends.empty()) {
-                    TextDisabled(room ? "No available friends in NHL 17. Open F3 to check friends."
+                    TextDisabled(room ? "No available players in NHL 17. Open F3 to check CrossCreaseNet."
                                       : "Checking friends. Open F3 to check CrossCreaseNet.");
                 } else {
                     SetNextItemWidth(-1.0f);
-                    InputTextWithHint("##invitation_friend_filter", "Search friends",
+                    InputTextWithHint("##invitation_friend_filter", room ? "Search players" : "Search friends",
                                       state->friend_filter, sizeof(state->friend_filter));
                     const auto to_lower = [](std::string v) {
                         std::transform(v.begin(), v.end(), v.begin(), [](unsigned char c) {
