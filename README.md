@@ -72,6 +72,8 @@ The launcher offers the following options in NHL 17 settings. The command-line e
 - **Frame delivery** (`-Presentation paced|ready`) defaults to paced. Low latency (ready) can reduce the time before showing a frame at the cost of uneven spacing. It does not change controller polling, game logic or network timing.
 - **Performance log** (`-TimingLog`) records frame and input diagnostics in `user/log/nhl17_log.txt`. The start program also extracts timing summaries to `logs/online-<time>/timing.log` on exit. Compare the same camera and game situation with one setting changed. The input probe times the next frame after a read. Use the [screen meter](tools/latency/README.md) to check when animation starts. Disable logging after testing.
 
+For a 60 Hz gameplay comparison, run `python tools/summarize_frame_stats.py timing.log --flip-rate 0 --last 60` on each capture. Exclude menus and stoppages. Check late frames and empty slots alongside average FPS. In paced mode, once the GPU finishes early, the presentation thread sleeps until the scheduled time or the next vblank, whichever comes first. The summary counts timer waits per completed flip and waits longer than 500 µs. Mean paced wake lateness measures how far the timer returned past the scheduled time for frames ready early. It excludes GPU-late frames and does not measure display latency. Older logs omit these counters.
+
 ## Repository layout
 
 | Path | Contents |

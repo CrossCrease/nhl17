@@ -413,7 +413,7 @@ std::chrono::nanoseconds VideoOutDriver::PacedPresentOffset() const {
 // Presents flipped frames before the vblank that completes their flip (Ready and Paced timing).
 // The present thread is the only consumer of `requests`, so a request stays in place while it is
 // presented outside the lock.
-void VideoOutDriver::PresentReadyFrames(PresentTiming timing) {
+std::chrono::steady_clock::time_point VideoOutDriver::PresentReadyFrames(PresentTiming timing) {
     while (true) {
         Request* request = nullptr;
         {
@@ -426,13 +426,13 @@ void VideoOutDriver::PresentReadyFrames(PresentTiming timing) {
             }
         }
         if (request == nullptr) {
-            return;
+            return {};
         }
         if (timing == PresentTiming::Paced) {
             const auto now = std::chrono::steady_clock::now();
             if (request->drawn_time == std::chrono::steady_clock::time_point{}) {
                 if (!presenter->IsFrameDrawn(request->frame)) {
-                    return;
+                    return {};
                 }
                 request->drawn_time = now;
                 if (request->drawn_time >= last_vblank) {
@@ -442,8 +442,11 @@ void VideoOutDriver::PresentReadyFrames(PresentTiming timing) {
                     handover_offsets.Add(request->ready_time - last_vblank);
                 }
             }
-            if (request->drawn_time >= last_vblank && now < last_vblank + PacedPresentOffset()) {
-                return;
+            if (request->drawn_time >= last_vblank) {
+                const auto target = last_vblank + PacedPresentOffset();
+                if (now < target) {
+                    return target;
+                }
             }
         }
         presenter->SetHDR(request->port->is_hdr);
@@ -469,6 +472,10 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
     double longest_ms = 0.0;
     u32 sample_frames = 0;
     u32 sample_empty_slots = 0;
+    u32 sample_timer_waits = 0;
+    u32 sample_long_paced_waits = 0;
+    u32 sample_paced_wakes = 0;
+    std::chrono::nanoseconds sample_paced_lateness{};
     u32 sample_late_frames = 0;
     double worst_wakeup_ms = 0.0;
     double worst_present_ms = 0.0;
@@ -522,20 +529,28 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
                         "min_ms={:.3f} max_ms={:.3f} at_ms={:.3f} flip_rate={} "
                         "late_frames={} empty_slots={} wakeup_max_ms={:.3f} "
                         "present_max_ms={:.3f} recording_syncs={} recorded_commands={} "
-                        "direct_recordings={}",
+                        "direct_recordings={} timer_waits={} long_paced_waits={} "
+                        "paced_wakes={} paced_late_us={}",
                         sample_frames, sample_ms, sample_frames * 1000.0 / sample_ms,
                         shortest_ms, longest_ms,
                         std::chrono::duration<double, std::milli>(now.time_since_epoch())
                             .count(),
                         main_port.flip_rate, sample_late_frames, sample_empty_slots,
                         worst_wakeup_ms, worst_present_ms, recording_syncs,
-                        recorded_commands, direct_recordings);
+                        recorded_commands, direct_recordings, sample_timer_waits,
+                        sample_long_paced_waits, sample_paced_wakes,
+                        std::chrono::duration_cast<std::chrono::microseconds>(sample_paced_lateness)
+                            .count());
                     sample_ms = 0.0;
                     shortest_ms = std::numeric_limits<double>::max();
                     longest_ms = 0.0;
                     sample_frames = 0;
                     sample_late_frames = 0;
                     sample_empty_slots = 0;
+                    sample_timer_waits = 0;
+                    sample_long_paced_waits = 0;
+                    sample_paced_wakes = 0;
+                    sample_paced_lateness = {};
                     worst_wakeup_ms = 0.0;
                     worst_present_ms = 0.0;
                 }
@@ -551,6 +566,7 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
     const auto wait_for_vblank = [&](std::chrono::nanoseconds wait) {
         const auto deadline = std::chrono::steady_clock::now() + wait;
         while (true) {
+            std::chrono::steady_clock::time_point target{};
             if (!DebugState.IsGuestThreadsPaused()) {
                 if (missed_slot && main_port.flip_rate == 0) {
                     if (const auto request = receive_request()) {
@@ -558,16 +574,30 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
                         complete_flip(request);
                     }
                 } else {
-                    PresentReadyFrames(timing);
+                    target = PresentReadyFrames(timing);
                 }
             }
-            const auto left = deadline - std::chrono::steady_clock::now();
-            if (left <= std::chrono::nanoseconds::zero()) {
+            const auto now = std::chrono::steady_clock::now();
+            if (now >= deadline) {
                 return;
             }
-            Common::AccurateSleep(
-                std::min<std::chrono::nanoseconds>(left, std::chrono::microseconds(500)), nullptr,
-                false);
+            // Once drawn, the queue head cannot change until this thread presents it.
+            constexpr auto poll = std::chrono::microseconds(500);
+            const auto wake = std::min(deadline, target == decltype(target){} ? now + poll : target);
+            if (wake > now) {
+                if (log_frame_stats) {
+                    ++sample_timer_waits;
+                    sample_long_paced_waits += wake - now > poll;
+                }
+                Common::AccurateSleep(wake - now, nullptr, false);
+                if (log_frame_stats && target > now && target < deadline) {
+                    const auto resumed = std::chrono::steady_clock::now();
+                    if (resumed >= target) {
+                        ++sample_paced_wakes;
+                        sample_paced_lateness += resumed - target;
+                    }
+                }
+            }
         }
     };
 

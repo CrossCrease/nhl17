@@ -34,7 +34,11 @@ for line in args.log.read_text(encoding="utf-8", errors="replace").splitlines():
             r"late_frames=(\d+) empty_slots=(\d+) wakeup_max_ms=([\d.]+) present_max_ms=([\d.]+)", line
         )
         counters = tuple(map(float, pacing.groups())) if pacing else (None,) * 4
-        rows.append((*map(float, match.groups()), *counters))
+        waits = re.search(
+            r"timer_waits=(\d+) long_paced_waits=(\d+) paced_wakes=(\d+) paced_late_us=(\d+)", line
+        )
+        timers = tuple(map(int, waits.groups())) if waits else (None,) * 4
+        rows.append((*map(float, match.groups()), *counters, *timers))
     rate_changed = False
 if args.first > 0:
     rows = rows[:args.first]
@@ -45,7 +49,7 @@ if not rows:
 frames = sum(row[0] for row in rows)
 elapsed = sum(row[1] for row in rows)
 result = {
-    "log": str(args.log.resolve()),
+    "log": args.log.name,
     "samples": len(rows),
     "flip_rate_filter": args.flip_rate,
     "duration_seconds": round(elapsed / 1000, 3),
@@ -75,6 +79,14 @@ if all(row[5] is not None for row in rows):
         "maximum_wakeup_lateness_ms": max(row[7] for row in rows),
         "maximum_present_call_ms": max(row[8] for row in rows),
     })
+if all(row[9] is not None for row in rows) and frames:
+    result.update({
+        "timer_waits_per_flip": round(sum(row[9] for row in rows) / frames, 3),
+        "paced_waits_over_500us": sum(row[10] for row in rows),
+    })
+    wakes = sum(row[11] for row in rows)
+    if wakes:
+        result["mean_paced_wake_lateness_us"] = round(sum(row[12] for row in rows) / wakes, 2)
 output = json.dumps(result, indent=2) + "\n"
 if args.output:
     args.output.write_text(output, encoding="utf-8")

@@ -4,6 +4,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- In paced mode, wait directly for the scheduled presentation of an already drawn frame. Performance logs now measure timer waits and wake-up lateness.
+
 - Document how to retry a Drop-In 2v2 invite after both teammates select goalie.
 
 - Invite two teams of two through CrossCreaseNet in base-game Online Team Play and EASHL Drop-In. F3 shows when all four players can search.
