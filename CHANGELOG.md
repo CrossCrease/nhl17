@@ -4,6 +4,7 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- Give late 60 Hz match cinematics a short window to finish before the next refresh in paced and ready presentation modes. Report recovered flips separately from missed slots.
 - Reduce GPU memory allocation stalls during arena transitions and intro skips by sharing sparse buffer allocations across small requests.
 - Target 60 FPS for NHL 17 1.00 match intros, stoppages and replays at 60 Hz. Keep front-end pacing and report original and effective rates separately.
 - Reuse GPU page snapshots for synchronous single-page reads to avoid waiting on unrelated GPU work. Keep exact downloads for missing or outdated data.

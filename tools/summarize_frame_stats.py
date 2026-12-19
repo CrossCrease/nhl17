@@ -44,7 +44,9 @@ for line in args.log.read_text(encoding="utf-8", errors="replace").splitlines():
             r"timer_waits=(\d+) long_paced_waits=(\d+) paced_wakes=(\d+) paced_late_us=(\d+)", line
         )
         timers = tuple(map(int, waits.groups())) if waits else (None,) * 4
-        rows.append((*map(float, match.groups()), *counters, *timers))
+        recovered = re.search(r"recovered_flips=(\d+)", line)
+        rows.append((*map(float, match.groups()), *counters, *timers,
+                     int(recovered[1]) if recovered else None))
     rate_changed = False
 if args.first > 0:
     rows = rows[:args.first]
@@ -86,6 +88,8 @@ if all(row[5] is not None for row in rows):
         "maximum_wakeup_lateness_ms": max(row[7] for row in rows),
         "maximum_present_call_ms": max(row[8] for row in rows),
     })
+if all(row[13] is not None for row in rows):
+    result["recovered_flips"] = sum(row[13] for row in rows)
 if all(row[9] is not None for row in rows) and frames:
     result.update({
         "timer_waits_per_flip": round(sum(row[9] for row in rows) / frames, 3),

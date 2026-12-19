@@ -479,6 +479,7 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
     u32 sample_timer_waits = 0;
     u32 sample_long_paced_waits = 0;
     u32 sample_paced_wakes = 0;
+    u32 sample_recovered_flips = 0;
     std::chrono::nanoseconds sample_paced_lateness{};
     u32 sample_late_frames = 0;
     double worst_wakeup_ms = 0.0;
@@ -534,7 +535,7 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
                         "late_frames={} empty_slots={} wakeup_max_ms={:.3f} "
                         "present_max_ms={:.3f} recording_syncs={} recorded_commands={} "
                         "direct_recordings={} timer_waits={} long_paced_waits={} "
-                        "paced_wakes={} paced_late_us={} requested_rate={}",
+                        "paced_wakes={} paced_late_us={} requested_rate={} recovered_flips={}",
                         sample_frames, sample_ms, sample_frames * 1000.0 / sample_ms,
                         shortest_ms, longest_ms,
                         std::chrono::duration<double, std::milli>(now.time_since_epoch())
@@ -545,7 +546,7 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
                         sample_long_paced_waits, sample_paced_wakes,
                         std::chrono::duration_cast<std::chrono::microseconds>(sample_paced_lateness)
                             .count(),
-                        requested_rate);
+                        requested_rate, sample_recovered_flips);
                     sample_ms = 0.0;
                     shortest_ms = std::numeric_limits<double>::max();
                     longest_ms = 0.0;
@@ -555,6 +556,7 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
                     sample_timer_waits = 0;
                     sample_long_paced_waits = 0;
                     sample_paced_wakes = 0;
+                    sample_recovered_flips = 0;
                     sample_paced_lateness = {};
                     worst_wakeup_ms = 0.0;
                     worst_present_ms = 0.0;
@@ -573,9 +575,18 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
         while (true) {
             std::chrono::steady_clock::time_point target{};
             if (!DebugState.IsGuestThreadsPaused()) {
+                // Leave room before the next cinematic flip to avoid back-to-back completions.
+                if (missed_slot && !recover &&
+                    (std::chrono::steady_clock::now() >= deadline - vblank_period * 2 / 3 ||
+                     main_port.flip_rate.load() != 1 || !CrossCreaseLive::MatchPresentationActive())) {
+                    missed_slot = false;
+                }
                 if (missed_slot && effective_rate == 0) {
                     if (const auto request = receive_request()) {
                         missed_slot = false;
+                        if (log_frame_stats) {
+                            ++sample_recovered_flips;
+                        }
                         complete_flip(request);
                     }
                 } else {
@@ -654,7 +665,8 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
         if (vblank_status.count % (effective_rate + 1) == 0) {
             const auto request = receive_request();
             if (!request) {
-                missed_slot = recover && main_port.is_open && effective_rate == 0;
+                missed_slot = main_port.is_open && effective_rate == 0 &&
+                              (recover || requested_rate == 1);
                 if (log_frame_stats && last_flip != std::chrono::steady_clock::time_point{}) {
                     ++sample_empty_slots;
                 }

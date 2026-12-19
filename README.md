@@ -73,6 +73,8 @@ Texture lookup, page tracking and CPU texture staging work across all render res
 
 Small sparse buffer requests share 4 MiB GPU allocations with separate aligned offsets. At most one allocation has an unused tail. In command profiles, `ArenaMakeResident` covers the full setup and `ArenaAllocateMemory` measures new allocations within it. Compare the same intro skip with the same cache and separate the skip from uninterrupted playback. Sparse events can span multiple frame samples.
 
+At 60 Hz in paced or ready mode, a match scene raised from 30 FPS can complete one late flip during the first third of an empty refresh interval. Normal gameplay, front-end menus and the vblank timer keep their existing timing. The frame summary includes `recovered_flips` when available. Empty slots still count the initial misses. Rate-filtered summaries omit transitions, so inspect raw frame intervals too when measuring loads and skips.
+
 On MSVC and clang-cl builds, CPU-backed texture uploads of at least 1 MiB use four disjoint copy ranges. They finish before the staging buffer is flushed. Smaller transfers and other toolchains retain the serial copy. GPU-modified textures keep their existing synchronization path. No graphics setting changes are required.
 
 With `-ProfileScopes`, each `Command slice` line describes one GPU command processor task that took at least 4 ms of host time. Compare its end time (`at_ms`) with frame timing samples. Draw and dispatch times include nested work such as texture preparation, compilation and synchronization, so do not sum the fields. `staged_bytes` and `stage_ms` cover CPU-backed texture staging. These measurements exclude time executing on the GPU itself except where the host waits for it.
