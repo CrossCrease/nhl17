@@ -211,6 +211,8 @@ Batch g_batch;
 Scoreboard g_score;
 std::atomic<bool> g_started{false};
 std::atomic<u32> g_match{0};
+std::atomic_bool g_match_pacing{false};
+std::atomic<int> g_overlay20{0}, g_overlay21{0};
 std::atomic<bool> g_intermission{false};
 std::atomic<int> g_goalie_pulled{0}; // bit 0 home, bit 1 away
 std::atomic<int> g_short_handed{0};  // bit 0 home, bit 1 away: the other team is on a power play
@@ -1157,6 +1159,23 @@ bool CopyGuestData(const void* data, char* destination, u64 size) {
     return ReadGuest(reinterpret_cast<u64>(data), destination, size);
 }
 
+// On 1.00 the game probes these archives separately, then holds both from the
+// arena load through replays until match exit. Player data can outlive that exit.
+void MatchFileChanged(std::string_view path, bool opened) {
+    if (!g_match_pacing.load()) {
+        return;
+    }
+    if (path == "/app0/databigs/overlays_20.big") {
+        g_overlay20.fetch_add(opened ? 1 : -1);
+    } else if (path == "/app0/databigs/overlays_21.big") {
+        g_overlay21.fetch_add(opened ? 1 : -1);
+    }
+}
+
+bool MatchPresentationActive() {
+    return g_overlay20.load() > 0 && g_overlay21.load() > 0;
+}
+
 Scoreboard CurrentScore() {
     std::lock_guard lock(g_mutex);
     return g_match.load() ? g_score : Scoreboard{};
@@ -1199,6 +1218,9 @@ void Start(u64 eboot_base) {
         return;
     }
     const auto start = Clock::now();
+    const auto* setting = std::getenv("CROSSCREASE_MATCH_60");
+    g_match_pacing.store(std::string_view{layout->version} == "1.00" &&
+                         (!setting || std::string_view{setting} != "0"));
     std::thread(SampleLoop, eboot_base, layout, start).detach();
     std::thread(StatsLoop, eboot_base, layout, start).detach();
     std::thread(SendLoop, start).detach();

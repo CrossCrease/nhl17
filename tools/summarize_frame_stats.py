@@ -8,6 +8,7 @@ parser.add_argument("log", type=pathlib.Path)
 parser.add_argument("--last", type=int, default=60)
 parser.add_argument("--first", type=int, default=0)
 parser.add_argument("--flip-rate", type=int)
+parser.add_argument("--requested-rate", type=int, help="Filter by guest rate before match pacing")
 parser.add_argument("--output", type=pathlib.Path)
 args = parser.parse_args()
 pattern = re.compile(
@@ -18,6 +19,8 @@ rows = []
 rate_changed = False
 current_rate = None
 for line in args.log.read_text(encoding="utf-8", errors="replace").splitlines():
+    if "Effective rate=" in line:
+        rate_changed = True
     rate_change = re.search(r"Flip rate: handle=\d+ rate=(\d+)", line)
     if rate_change:
         new_rate = int(rate_change[1])
@@ -27,8 +30,11 @@ for line in args.log.read_text(encoding="utf-8", errors="replace").splitlines():
     if not match:
         continue
     rate = re.search(r"flip_rate=(\d+)", line)
-    if args.flip_rate is None or (
-        rate and int(rate[1]) == args.flip_rate and not rate_changed
+    requested = re.search(r"requested_rate=(\d+)", line) or rate
+    if (args.flip_rate is None and args.requested_rate is None) or (
+        not rate_changed
+        and (args.flip_rate is None or (rate and int(rate[1]) == args.flip_rate))
+        and (args.requested_rate is None or (requested and int(requested[1]) == args.requested_rate))
     ):
         pacing = re.search(
             r"late_frames=(\d+) empty_slots=(\d+) wakeup_max_ms=([\d.]+) present_max_ms=([\d.]+)", line
@@ -52,6 +58,7 @@ result = {
     "log": args.log.name,
     "samples": len(rows),
     "flip_rate_filter": args.flip_rate,
+    "requested_rate_filter": args.requested_rate,
     "duration_seconds": round(elapsed / 1000, 3),
     "completed_frames": int(frames),
     "average_fps": round(frames * 1000 / elapsed, 3),
@@ -60,8 +67,8 @@ result = {
     "longest_frame_interval_ms": max(row[4] for row in rows),
     "note": (
         "Includes all phases in the selected window. Sample minima are not 1% lows."
-        if args.flip_rate is None else
-        "Only steady samples at the requested flip rate; transitions omitted. Samples may be noncontiguous. Minima are not 1% lows."
+        if args.flip_rate is None and args.requested_rate is None else
+        "Only steady samples matching the rate filters. Samples may be noncontiguous. Minima are not 1% lows."
     ),
 }
 if args.flip_rate is not None:

@@ -162,8 +162,8 @@ private:
 
     void DownloadMemory(const Buffer* arena, VAddr device_addr, u64 size, bool async);
 
-    /// Readback pages: pages the guest writes after the GPU wrote them. When the GPU writes such
-    /// a page, a copy of it is recorded at the end of that command buffer, so a later guest write
+    /// Readback pages: pages the guest accesses after the GPU wrote them. When the GPU writes such
+    /// a page, a copy of it is recorded at the end of that command buffer, so a later guest access
     /// can take the GPU data from host memory instead of waiting for the whole GPU queue.
     enum class ReadbackState : u8 {
         Invalid,     ///< No snapshot holds the latest GPU data.
@@ -180,7 +180,7 @@ private:
 
     void NoteGpuWrite(VAddr device_addr, u64 size);
 
-    /// A guest write fault served from snapshots: the pages picked for it.
+    /// Pages picked to serve a guest read or write fault from snapshots.
     struct SnapshotRead {
         struct Page {
             VAddr addr;

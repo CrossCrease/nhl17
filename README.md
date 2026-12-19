@@ -65,7 +65,9 @@ CrossCrease never includes or downloads game files, console firmware, keys or sa
 
 ### Frame rate, image quality and controller response
 
-At 60 Hz, use `--flip-rate 0` with the frame summary tool to exclude intentional 30 FPS sequences and rate transitions. The start program now preserves rate changes in `timing.log`. For older captures without those events, use the original runtime log. Full-rate samples can still include other scenes, so capture the match separately.
+On NHL 17 1.00 at 60 Hz, CrossCrease targets 60 FPS throughout the match, including arena introductions, stoppages and replays. The front end keeps the game's pacing. Detection follows the two match archives, so it includes in-match overlays. It cannot add new motion to prerecorded footage. Set `CROSSCREASE_MATCH_60=0` before launch to compare with native pacing. Other game versions and refresh settings keep their native divisors.
+
+Use `--flip-rate 0 --requested-rate 0` at 60 Hz to select steady full-rate samples the game requested. Use `--flip-rate 0 --requested-rate 1` for scenes raised from 30 to 60 FPS. Both filters exclude rate transitions. Capture gameplay separately because other scenes can also request 60 FPS. The start program preserves rate changes in `timing.log`. For older captures without those events, use the original runtime log.
 
 Texture lookup, page tracking and CPU texture staging work across all render resolutions. Higher resolutions can still increase GPU load. Command profiles include `lookup_ms` for image lookup and creation, `track_ms` for changes to tracked image ranges and `protect_ms` for host page protection calls. These can overlap.
 
@@ -82,7 +84,7 @@ The launcher offers the following options in NHL 17 settings. The command-line e
 - **Frame delivery** (`-Presentation paced|ready`) defaults to paced. Low latency (ready) can reduce the time before showing a frame at the cost of uneven spacing. It does not change controller polling, game logic or network timing.
 - **Performance log** (`-TimingLog`) records frame and input diagnostics in `user/log/nhl17_log.txt`. The start program also extracts timing summaries to `logs/online-<time>/timing.log` on exit. Compare the same camera and game situation with one setting changed. The input probe times the next frame after a read. Use the [screen meter](tools/latency/README.md) to check when animation starts. Disable logging after testing.
 
-For a 60 Hz gameplay comparison, run `python tools/summarize_frame_stats.py timing.log --flip-rate 0 --last 60` on each capture. Exclude menus and stoppages. Check late frames and empty slots alongside average FPS. In paced mode, once the GPU finishes early, the presentation thread sleeps until the scheduled time or the next vblank, whichever comes first. The summary counts timer waits per completed flip and waits longer than 500 µs. Mean paced wake lateness measures how far the timer returned past the scheduled time for frames ready early. It excludes GPU-late frames and does not measure display latency. Older logs omit these counters.
+For a 60 Hz gameplay comparison, run `python tools/summarize_frame_stats.py timing.log --flip-rate 0 --requested-rate 0 --last 60` on each capture. Exclude menus and stoppages. Check late frames and empty slots alongside average FPS. In paced mode, once the GPU finishes early, the presentation thread sleeps until the scheduled time or the next vblank, whichever comes first. The summary counts timer waits per completed flip and waits longer than 500 µs. Mean paced wake lateness measures how far the timer returned past the scheduled time for frames ready early. It excludes GPU-late frames and does not measure display latency. Older logs omit these counters.
 
 ## Repository layout
 

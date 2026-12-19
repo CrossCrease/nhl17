@@ -4,6 +4,9 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- Target 60 FPS for NHL 17 1.00 match intros, stoppages and replays at 60 Hz. Keep front-end pacing and report original and effective rates separately.
+- Reuse GPU page snapshots for synchronous single-page reads to avoid waiting on unrelated GPU work. Keep exact downloads for missing or outdated data.
+
 - Check the starting address first for exact texture matches and avoid temporary allocations when checking image edges within one memory page. Command profiling now separates lookup, tracking and protection time.
 - Keep frame-rate changes in timing.log so gameplay measurements can exclude half-rate cutscenes and transitions.
 
