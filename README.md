@@ -65,6 +65,8 @@ CrossCrease never includes or downloads game files, console firmware, keys or sa
 
 ### Frame rate, image quality and controller response
 
+The runtime caches shaders and pipelines locally for later launches. The first time a scene uses a new shader, compilation can still interrupt play. Keep the game profile and its cache between runs. For diagnosis, use `tools/run_nhl17.ps1 -BaseOnly -Resolution 900p -FrameRate 60 -Presentation paced -ProfileScopes -FrameStats` with an isolated 1.00 profile. Compare the same matchup and camera twice, checking `Preloaded`, `CompileShaderModule`, `CompileGraphicsPipeline` and `SemaphoreWait` in the runtime log. Profiling adds overhead. Use a separate test profile for an empty cache so the player's cache stays intact.
+
 The launcher offers the following options in NHL 17 settings. The command-line equivalents work with the start program and the offline and online PowerShell scripts.
 
 - For offline play on a fast display, **120 fps + recovery** (`-FrameRate 120 -RecoverLateFlips`) lets one late frame complete in an unused refresh interval. It keeps the vblank timer running at 120 Hz. This is experimental and can still miss the 8.33 ms budget. Use standard timing online. Recovery is inactive at 60 Hz and for half-rate flips. It cannot detect an online match.
