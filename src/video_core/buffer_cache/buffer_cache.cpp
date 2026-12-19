@@ -494,6 +494,39 @@ const Buffer* BufferCache::GetArena(u64 first_block, u64 last_block) {
     return new_arena;
 }
 
+vk::DeviceMemory BufferCache::AllocateArenaMemory(u64 size, u64& offset) {
+    constexpr u64 ChunkSize = 4_MB;
+    if (arena_chunk && size <= ChunkSize - arena_chunk_used) {
+        offset = arena_chunk_used;
+        arena_chunk_used += size;
+        return arena_chunk;
+    }
+
+    // Keep at most one partially used chunk. Oversized requests leave its tail available.
+    const bool new_chunk = size < ChunkSize && (!arena_chunk || arena_chunk_used == ChunkSize);
+    const vk::MemoryAllocateFlagsInfo flags = {
+        .flags = vk::MemoryAllocateFlagBits::eDeviceAddress,
+    };
+    vk::MemoryAllocateInfo info = {
+        .pNext = instance.IsBufferDeviceAddressSupported() ? &flags : nullptr,
+        .allocationSize = new_chunk ? ChunkSize : size,
+        .memoryTypeIndex = arena_memory_type_index,
+    };
+    PERFORMANCE_SCOPE("ArenaAllocateMemory");
+    auto allocation = instance.GetDevice().allocateMemoryUnique(info);
+    if (new_chunk && allocation.result == vk::Result::eErrorOutOfDeviceMemory) {
+        info.allocationSize = size;
+        allocation = instance.GetDevice().allocateMemoryUnique(info);
+    }
+    const auto memory = arena_allocations.emplace_back(Vulkan::Check(std::move(allocation))).get();
+    offset = 0;
+    if (info.allocationSize > size) {
+        arena_chunk = memory;
+        arena_chunk_used = size;
+    }
+    return memory;
+}
+
 void BufferCache::EnsureResident(const Buffer* arena, u64 first_block, u64 last_block) {
     u32 resident_blocks{};
     IntervalList bind_ranges;
@@ -508,21 +541,13 @@ void BufferCache::EnsureResident(const Buffer* arena, u64 first_block, u64 last_
     PERFORMANCE_SCOPE("ArenaMakeResident");
 
     const bool has_bda = instance.IsBufferDeviceAddressSupported();
-    const vk::MemoryAllocateFlagsInfo alloc_flags = {
-        .flags = vk::MemoryAllocateFlagBits::eDeviceAddress,
-    };
-    const vk::MemoryAllocateInfo alloc_info = {
-        .pNext = has_bda ? &alloc_flags : nullptr,
-        .allocationSize = resident_blocks << block_shift,
-        .memoryTypeIndex = arena_memory_type_index,
-    };
-    const auto device_memory = Vulkan::Check(instance.GetDevice().allocateMemory(alloc_info));
+    u64 memory_offset{};
+    const auto device_memory = AllocateArenaMemory(u64{resident_blocks} << block_shift, memory_offset);
 
     boost::container::small_vector<vk::BufferCopy, 8> copies;
     const auto staging =
         staging_pool.Request(resident_blocks * sizeof(vk::DeviceAddress), MemoryType::HostUncached);
 
-    u64 memory_offset{};
     ArenaBinds* binds = BindsForArena(arena);
     auto* bda_addrs = reinterpret_cast<vk::DeviceAddress*>(staging.mapped);
     u64 offset = staging.offset;
@@ -530,6 +555,7 @@ void BufferCache::EnsureResident(const Buffer* arena, u64 first_block, u64 last_
         Backing backing;
         backing.start = range.start;
         backing.end = range.end;
+        backing.arena = arena;
         backing.memory = device_memory;
         backing.offset = memory_offset >> block_shift;
         resident_ranges.Add(backing);
