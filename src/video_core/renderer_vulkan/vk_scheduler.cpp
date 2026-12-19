@@ -3,7 +3,7 @@
 
 #include "common/assert.h"
 #include "common/debug.h"
-#include "common/performance_scope.h"
+#include "video_core/command_profile.h"
 #include "common/thread.h"
 #include "imgui/renderer/texture_manager.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
@@ -66,7 +66,7 @@ void Scheduler::SyncRecording() {
     if (completed_chunks.load(std::memory_order_acquire) >= target) {
         return;
     }
-    PERFORMANCE_SCOPE("SyncRecording");
+    COMMAND_SCOPE("SyncRecording", recording);
     sync_count.store(sync_count.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
     // The recording thread is usually only a few commands behind: spin briefly first.
     for (u32 i = 0; i < 4096; ++i) {
@@ -211,7 +211,7 @@ void Scheduler::Finish() {
 }
 
 void Scheduler::Wait(u64 tick) {
-    PERFORMANCE_SCOPE("SchedulerWait");
+    COMMAND_SCOPE("SchedulerWait", waits);
     if (tick >= work_semaphore.CurrentTick()) {
         // Make sure we are not waiting for the current tick without signalling
         SubmitInfo info{};
@@ -369,7 +369,7 @@ void Scheduler::RecorderSubmit(SubmitInfo info, vk::CommandBuffer upload, u64 si
 }
 
 void Scheduler::SubmitExecution(SubmitInfo& info) {
-    PERFORMANCE_SCOPE("SubmitExecution");
+    COMMAND_SCOPE("SubmitExecution", submits);
     if (threaded) {
         SubmitThreaded(info);
         return;

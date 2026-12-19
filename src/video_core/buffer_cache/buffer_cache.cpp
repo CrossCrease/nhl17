@@ -10,7 +10,7 @@
 #include <xxhash.h>
 
 #include "common/alignment.h"
-#include "common/performance_scope.h"
+#include "video_core/command_profile.h"
 #include "core/debug_state.h"
 #include "core/memory.h"
 #include "video_core/amdgpu/liverpool.h"
@@ -327,6 +327,10 @@ std::pair<const Buffer*, u64> BufferCache::ObtainBuffer(VAddr device_addr, u32 s
 std::pair<const Buffer*, u64> BufferCache::ObtainBufferForImage(VAddr device_addr, u32 size) {
     if (IsRegionGpuModified(device_addr, size)) {
         return ObtainBuffer(device_addr, size);
+    }
+    COMMAND_SCOPE("StageImage", staging);
+    if (Common::PerformanceScope::Enabled()) {
+        CommandProfile::Current().staged_bytes += size;
     }
     const auto staging = staging_pool.Request(size, VideoCore::MemoryType::HostUncached,
                                               instance.StorageMinAlignment());

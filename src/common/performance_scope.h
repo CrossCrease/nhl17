@@ -18,9 +18,15 @@ struct PerformanceSample {
     double maximum_ms = 0;
 };
 
+struct PerformanceTotal {
+    unsigned long long calls{};
+    double ms{};
+};
+
 class PerformanceScope {
 public:
-    PerformanceScope(const char* name, PerformanceSample& sample) : name{name}, sample{sample} {
+    PerformanceScope(const char* name, PerformanceSample& sample, PerformanceTotal* total = nullptr)
+        : name{name}, sample{sample}, total{total} {
         if (Enabled()) {
             started = std::chrono::steady_clock::now();
         }
@@ -35,6 +41,10 @@ public:
             sample.started = started;
         }
         const double duration_ms = std::chrono::duration<double, std::milli>(now - started).count();
+        if (total) {
+            ++total->calls;
+            total->ms += duration_ms;
+        }
         if (duration_ms >= 8.0 &&
             (std::string_view{name} != "GpuProducerIdle" || duration_ms >= 25.0)) {
             LOG_INFO(Render_Vulkan, "Scope slow: name={} duration_ms={:.3f} at_ms={:.3f}", name,
@@ -56,7 +66,6 @@ public:
         }
     }
 
-private:
     static bool Enabled() {
         static const bool enabled = [] {
             const char* value = std::getenv("SHADPS4_PROFILE_SCOPES");
@@ -65,8 +74,10 @@ private:
         return enabled;
     }
 
+private:
     const char* name;
     PerformanceSample& sample;
+    PerformanceTotal* total;
     std::chrono::steady_clock::time_point started{};
 };
 
