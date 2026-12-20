@@ -3,6 +3,7 @@
 
 #include <fmt/format.h>
 #include "common/alignment.h"
+#include "common/elf_info.h"
 #include "common/arch.h"
 #include "common/assert.h"
 #include "common/logging/log.h"
@@ -184,8 +185,13 @@ void Module::LoadModuleToMemory(u32& max_tls_index) {
     // useful because Windows uses it for guest red-zone protection, and macOS to apply its CPU
     // patches, but now used on all OSes to patch 4-byte instructions
 #if defined(_WIN32)
-    const bool use_static_patching = WindowsGuestRedZoneProtection::IsStaticPatchingEnabled();
+    const auto& game = Common::ElfInfo::Instance();
+    const bool exact_math = is_executable && game.GameSerial() == "CUSA04326" &&
+                            game.AppVer() == "01.00";
+    const bool use_static_patching =
+        exact_math || WindowsGuestRedZoneProtection::IsStaticPatchingEnabled();
 #else
+    constexpr bool exact_math = false;
     constexpr bool use_static_patching = true;
 #endif
     std::vector<std::pair<VAddr, u64>> executable_segments;
@@ -385,10 +391,19 @@ void Module::LoadModuleToMemory(u32& max_tls_index) {
         const bool red_zone_protection = WindowsGuestRedZoneProtection::IsStaticPatchingEnabled();
         RedZonePatchResult total{};
         for (const auto& [segment_addr, segment_size] : executable_segments) {
+            if (exact_math) {
+                total += PatchDeterministicEstimates(segment_addr, segment_size, function_starts,
+                                                     red_zone_protection);
+                continue;
+            }
             total +=
                 red_zone_protection
                     ? PatchRedZoneMemoryInstructions(segment_addr, segment_size, function_starts)
                     : PatchCpuInstructionsStatically(segment_addr, segment_size, function_starts);
+        }
+        if (exact_math) {
+            LOG_WARNING(Core_Linker, "CrossCrease CPU sync: {}/{} decoded vector estimates replaced",
+                        total.patched_estimate_count, total.estimate_count);
         }
         if (total.function_count == 0) {
             if (!executable_segments.empty()) {
@@ -428,7 +443,7 @@ void Module::LoadModuleToMemory(u32& max_tls_index) {
                     total.unrelocatable_memory_instruction_count,
                     total.unsupported_cpu_patch_instruction_count);
             }
-        } else {
+        } else if (!exact_math) {
             LOG_INFO(Core_Linker,
                      "Static CPU patching for {}: {} functions, {} instructions patched in place, "
                      "{}/{} short instructions relocated ({} left to the exception handler); "

@@ -57,6 +57,14 @@ Check F3. If the card still says **4/4 ready**, everyone can press **Back**,
 open **Solo Quick Match** again and choose compatible positions. You can
 keep the same invite.
 
+### Faceoff diagnostics on Windows (0.4.21)
+
+For NHL 17 CUSA04326 01.00, install the same update through the CrossCrease launcher on both PCs. Press **F8 once at the main menu** on each PC and acknowledge the confirmation. Start one Online Versus match. If the opening faceoff repeats, allow two drops in that match. Otherwise play through the first stoppage. Close NHL 17 normally. Choose **Yes** to run the CPU test and save a local JSON file. Keep the two files from that same match together. No automatic upload occurs.
+
+Recording may slow the opening faceoff. It ends with the session. A CPU-only or partial report cannot establish that the game stayed in sync. See [the comparison guide](documents/faceoff-diagnostics.md) for what the report measures and how to interpret it.
+
+For a controlled test, use matching rosters, the base game and 60 fps on both PCs. NHL 17 1.00 on Windows uses division and square root for decoded packed AVX reciprocal estimates. Mixed-hardware results are still being tested.
+
 CrossCrease NHL 17 is the runtime that lets you play **NHL 17 (PlayStation 4)** on Windows as part of [CrossCrease](https://github.com/CrossCrease). It is a fork of the [shadPS4](https://github.com/shadps4-emu/shadPS4) emulator with compatibility, performance and online work for NHL 17, plus the scripts that start the game the supported way.
 
 This is **not** an official shadPS4 release. Please report problems with this build to CrossCrease, not to the shadPS4 project. The original shadPS4 README is kept in [README.shadPS4.md](README.shadPS4.md).
@@ -93,12 +101,30 @@ CrossCrease never includes or downloads game files, console firmware, keys or sa
 
 ### Frame rate, image quality and controller response
 
+On NHL 17 1.00 at 60 Hz, CrossCrease targets 60 FPS throughout the match, including arena introductions, stoppages and replays. The front end keeps the game's pacing. Detection follows the two match archives, so it includes in-match overlays. It cannot add new motion to prerecorded footage. Set `CROSSCREASE_MATCH_60=0` before launch to compare with native pacing. Other game versions and refresh settings keep their native divisors.
+
+Use `--flip-rate 0 --requested-rate 0` at 60 Hz to select steady full-rate samples the game requested. Use `--flip-rate 0 --requested-rate 1` for scenes raised from 30 to 60 FPS. Both filters exclude rate transitions. Capture gameplay separately because other scenes can also request 60 FPS. The start program preserves rate changes in `timing.log`. For older captures without those events, use the original runtime log.
+
+Texture lookup, page tracking and CPU texture staging work across all render resolutions. Higher resolutions can still increase GPU load. Command profiles include `lookup_ms` for image lookup and creation, `track_ms` for changes to tracked image ranges and `protect_ms` for host page protection calls. These can overlap.
+
+Small sparse buffer requests share 4 MiB GPU allocations with separate aligned offsets. At most one allocation has an unused tail. In command profiles, `ArenaMakeResident` covers the full setup and `ArenaAllocateMemory` measures new allocations within it. Compare the same intro skip with the same cache and separate the skip from uninterrupted playback. Sparse events can span multiple frame samples.
+
+At 60 Hz in paced or ready mode, a match scene raised from 30 FPS can complete one late flip during the first third of an empty refresh interval. Normal gameplay, front-end menus and the vblank timer keep their existing timing. The frame summary includes `recovered_flips` when available. Empty slots still count the initial misses. Rate-filtered summaries omit transitions, so inspect raw frame intervals too when measuring loads and skips.
+
+On MSVC and clang-cl builds, CPU-backed texture uploads of at least 1 MiB use four disjoint copy ranges. They finish before the staging buffer is flushed. Smaller transfers and other toolchains retain the serial copy. GPU-modified textures keep their existing synchronization path. No graphics setting changes are required.
+
+With `-ProfileScopes`, each `Command slice` line describes one GPU command processor task that took at least 4 ms of host time. Compare its end time (`at_ms`) with frame timing samples. Draw and dispatch times include nested work such as texture preparation, compilation and synchronization, so do not sum the fields. `staged_bytes` and `stage_ms` cover CPU-backed texture staging. These measurements exclude time executing on the GPU itself except where the host waits for it.
+
+The runtime caches shaders and pipelines locally for later launches. The first time a scene uses a new shader, compilation can still interrupt play. Keep the game profile and its cache between runs. For diagnosis, use `tools/run_nhl17.ps1 -BaseOnly -Resolution 900p -FrameRate 60 -Presentation paced -ProfileScopes -FrameStats` with an isolated 1.00 profile. Compare the same matchup and camera twice, checking `Preloaded`, `CompileShaderModule`, `CompileGraphicsPipeline` and `SemaphoreWait` in the runtime log. Profiling adds overhead. Use a separate test profile for an empty cache so the player's cache stays intact.
+
 The launcher offers the following options in NHL 17 settings. The command-line equivalents work with the start program and the offline and online PowerShell scripts.
 
 - For offline play on a fast display, **120 fps + recovery** (`-FrameRate 120 -RecoverLateFlips`) lets one late frame complete in an unused refresh interval. It keeps the vblank timer running at 120 Hz. This is experimental and can still miss the 8.33 ms budget. Use standard timing online. Recovery is inactive at 60 Hz and for half-rate flips. It cannot detect an online match.
 - **Image filter** (`-Scaling default|off|fsr|sharp`) preserves existing settings by default. At 900p, the game already scales the scene to 1080p. Sharp runs RCAS on that output at 1080p, including the game HUD. Above 1080p it runs FSR 1 upscaling before sharpening. Below 1080p the filter is skipped. Try 1080p render resolution for more real detail if performance allows. Disable sharpening if edges shimmer.
 - **Frame delivery** (`-Presentation paced|ready`) defaults to paced. Low latency (ready) can reduce the time before showing a frame at the cost of uneven spacing. It does not change controller polling, game logic or network timing.
 - **Performance log** (`-TimingLog`) records frame and input diagnostics in `user/log/nhl17_log.txt`. The start program also extracts timing summaries to `logs/online-<time>/timing.log` on exit. Compare the same camera and game situation with one setting changed. The input probe times the next frame after a read. Use the [screen meter](tools/latency/README.md) to check when animation starts. Disable logging after testing.
+
+For a 60 Hz gameplay comparison, run `python tools/summarize_frame_stats.py timing.log --flip-rate 0 --requested-rate 0 --last 60` on each capture. Exclude menus and stoppages. Check late frames and empty slots alongside average FPS. In paced mode, once the GPU finishes early, the presentation thread sleeps until the scheduled time or the next vblank, whichever comes first. The summary counts timer waits per completed flip and waits longer than 500 µs. Mean paced wake lateness measures how far the timer returned past the scheduled time for frames ready early. It excludes GPU-late frames and does not measure display latency. Older logs omit these counters.
 
 ## Repository layout
 

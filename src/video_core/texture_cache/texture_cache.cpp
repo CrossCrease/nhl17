@@ -11,7 +11,7 @@
 #include "common/debug.h"
 #include "common/div_ceil.h"
 #include "common/hash.h"
-#include "common/performance_scope.h"
+#include "video_core/command_profile.h"
 #include "core/emulator_settings.h"
 #include "core/memory.h"
 #include "video_core/buffer_cache/buffer_cache.h"
@@ -32,8 +32,15 @@ static constexpr u32 MAX_SAMPLERS = std::numeric_limits<u16>::max();
 
 static u64 HashBackingMemory(VAddr virtual_addr, u64 size) {
     static constexpr std::array<u8, Core::GUEST_PAGE_SIZE> zeros{};
-    auto* state = XXH3_createState();
     const auto& backing_pages = Core::Memory::Instance()->GetAddressSpace().BackingPages();
+    const u64 offset = virtual_addr & (Core::GUEST_PAGE_SIZE - 1);
+    if (size <= Core::GUEST_PAGE_SIZE - offset) {
+        const auto* entry = backing_pages.find(virtual_addr >> Core::GUEST_PAGE_BITS);
+        const auto* data = entry && *entry ? *entry + offset : zeros.data();
+        return XXH3_64bits(data, size);
+    }
+
+    auto* state = XXH3_createState();
     XXH3_64bits_reset(state);
     while (size) {
         const u64 page = virtual_addr >> Core::GUEST_PAGE_BITS;
@@ -639,42 +646,30 @@ ImageId TextureCache::ExpandImage(const ImageInfo& info, ImageId image_id) {
 }
 
 ImageId TextureCache::FindImage(ImageDesc& desc, bool exact_fmt) {
+    COMMAND_SCOPE("FindImage", lookup);
     const auto& info = desc.info;
 
     ASSERT(info.guest_address != 0);
 
-    SmallVector<ImageId, 8> image_ids;
-    ForEachImageInRegion(info.guest_address, info.guest_size,
-                         [&](ImageId image_id, Image& image) { image_ids.push_back(image_id); });
-
     ImageId image_id{};
 
-    // Check for a perfect match first
-    for (const auto& cache_id : image_ids) {
-        auto& cache_image = slot_images[cache_id];
-        if (cache_image.info.guest_address != info.guest_address) {
-            continue;
+    ForEachImageWithAddress(info.guest_address, [&](ImageId id, const Image& image) {
+        const auto& cached = image.info;
+        if (cached.guest_address == info.guest_address && cached.guest_size == info.guest_size &&
+            cached.size == info.size && (!exact_fmt || info.pixel_format == cached.pixel_format) &&
+            (cached.type == info.type || info.size == Extent3D{1, 1, 1}) &&
+            IsVulkanFormatCompatible(cached.pixel_format, info.pixel_format)) {
+            image_id = id;
         }
-        if (cache_image.info.guest_size != info.guest_size) {
-            continue;
-        }
-        if (cache_image.info.size != info.size) {
-            continue;
-        }
-        if (!IsVulkanFormatCompatible(cache_image.info.pixel_format, info.pixel_format) ||
-            (cache_image.info.type != info.type && info.size != Extent3D{1, 1, 1})) {
-            continue;
-        }
-        if (exact_fmt && info.pixel_format != cache_image.info.pixel_format) {
-            continue;
-        }
-        image_id = cache_id;
-    }
+    });
 
     // Try to resolve overlaps (if any)
     int view_mip{-1};
     int view_slice{-1};
     if (!image_id) {
+        SmallVector<ImageId, 8> image_ids;
+        ForEachImageInRegion(info.guest_address, info.guest_size,
+                             [&](ImageId id, Image&) { image_ids.push_back(id); });
         for (const auto& cache_id : image_ids) {
             view_mip = -1;
             view_slice = -1;
@@ -967,6 +962,7 @@ void TextureCache::RefreshImage(Image& image) {
 
     scheduler.EndRendering();
 
+    COMMAND_SCOPE("ImageUpload", images);
     const auto [in_buffer, in_offset] =
         buffer_cache.ObtainBufferForImage(image.info.guest_address, image.info.guest_size);
     const auto [buffer, offset] = tile_manager.DetileImage(in_buffer, in_offset, image.info);
@@ -1044,6 +1040,7 @@ void TextureCache::TrackImage(ImageId image_id) {
         return;
     }
 
+    COMMAND_SCOPE("TrackImage", tracking);
     std::scoped_lock lk{image.mutex};
     if (image.IsUntracked()) {
         page_manager.UpdatePageWatchers(image_begin, image.info.guest_size, PageOp::Track);

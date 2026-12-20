@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/debug.h"
-#include "common/performance_scope.h"
+#include "video_core/command_profile.h"
 #include "core/debug_state.h"
 #include "core/emulator_settings.h"
 #include "core/memory.h"
@@ -184,7 +184,7 @@ void Rasterizer::EliminateFastClear() {
 }
 
 void Rasterizer::Draw(bool is_indexed, u32 index_offset) {
-    PERFORMANCE_SCOPE("RecordDraw");
+    COMMAND_SCOPE("RecordDraw", draws);
     RENDERER_TRACE;
 
     scheduler.ResumeThreadedRecording();
@@ -330,7 +330,7 @@ void Rasterizer::DrawIndirect(bool is_indexed, VAddr arg_address, u32 offset, u3
 }
 
 void Rasterizer::DispatchDirect() {
-    PERFORMANCE_SCOPE("RecordDispatch");
+    COMMAND_SCOPE("RecordDispatch", dispatches);
     RENDERER_TRACE;
 
     scheduler.ResumeThreadedRecording();
