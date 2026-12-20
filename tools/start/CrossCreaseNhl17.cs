@@ -59,6 +59,9 @@ namespace CrossCrease.Nhl17
         static int Main(string[] args)
         {
             string command = args.Length > 0 ? args[0].ToLowerInvariant() : "";
+            if (command == "diagnostics")
+                return CrossCrease.Diagnostics.CpuStudy.LocalReport(Path.Combine(Environment.GetFolderPath(
+                    Environment.SpecialFolder.LocalApplicationData), "CrossCrease", "games", "nhl17"), null, null, false);
             if (command == "rename") return Rename(args);
             if (command == "play") return Play(args);
             const string usage = "Usage:\n  crosscrease-nhl17 play -Game <eboot.bin> -DataDirectory <folder> [-ServerAddress <host>] [-OnlineId <id>] [-BaseOnly]\n" +
@@ -273,6 +276,9 @@ namespace CrossCrease.Nhl17
             }
             if (baseOnly) BackUpSavesForBaseGame(gamePath, dataPath, userPath);
 
+            string diagnosticId = Guid.NewGuid().ToString("N");
+            EventWaitHandle capture = null;
+            bool report = false;
             string configBackup = Path.Combine(session, "config.before.json");
             string usersBackup = Path.Combine(session, "users.before.json");
             File.Copy(configPath, configBackup, true);
@@ -341,6 +347,12 @@ namespace CrossCrease.Nhl17
                     RedirectStandardError = true
                 };
                 var environment = start.EnvironmentVariables;
+                try
+                {
+                    capture = new EventWaitHandle(false, EventResetMode.ManualReset, diagnosticId);
+                    environment["CROSSCREASE_DESYNC_SESSION"] = diagnosticId;
+                }
+                catch (Exception) { Log("F8 diagnostics unavailable."); }
                 environment["SDL_WINDOW_ACTIVATE_WHEN_SHOWN"] = "0";
                 environment["SDL_WINDOW_ACTIVATE_WHEN_RAISED"] = "0";
                 environment["SHADPS4_ENABLE_IPC"] = "false";
@@ -391,10 +403,16 @@ namespace CrossCrease.Nhl17
             }
             finally
             {
+                if (capture != null)
+                {
+                    report = capture.WaitOne(0);
+                    capture.Close();
+                }
                 File.Copy(configBackup, configPath, true);
                 File.Copy(usersBackup, usersPath, true);
                 Log("Restored the player's config.json and users.json.");
             }
+            if (report) CrossCrease.Diagnostics.CpuStudy.LocalReport(dataPath, gamePath, diagnosticId, baseOnly);
             log.Dispose();
             return 0;
         }
@@ -405,7 +423,7 @@ namespace CrossCrease.Nhl17
             try
             {
                 if (!File.Exists(source) || File.GetLastWriteTime(source) < started) return;
-                var metrics = new Regex(@"(?:Frame stats: frames=|Frame pacing \(|Pad reads in 5 s:|Input latency summary over |Present timing (?:ready|paced):)");
+                var metrics = new Regex(@"(?:Flip rate: handle=\d+ rate=\d+|Effective rate=\d+ requested=\d+|Frame stats: frames=|Frame pacing \(|Pad reads in 5 s:|Input latency summary over |Present timing (?:ready|paced):)");
                 using (var output = new StreamWriter(Path.Combine(session, "timing.log"), false, Utf8))
                     foreach (var line in File.ReadLines(source))
                     {

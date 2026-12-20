@@ -24,6 +24,7 @@
 #include "common/logging/log.h"
 #include "common/scope_exit.h"
 #include "common/singleton.h"
+#include "core/crosscrease_live.h"
 #include "core/file_sys/devices/console_device.h"
 #include "core/file_sys/devices/deci_tty_device.h"
 #include "core/file_sys/devices/logger.h"
@@ -355,6 +356,7 @@ s32 PS4_SYSV_ABI open(const char* raw_path, s32 flags, u16 mode) {
     }
 
     file->is_opened = true;
+    CrossCreaseLive::MatchFileChanged(file->m_guest_name, true);
     return handle;
 }
 
@@ -386,6 +388,7 @@ s32 PS4_SYSV_ABI close(s32 fd) {
     }
     ReleaseFlockState(file);
     if (file->type == Core::FileSys::FileType::Regular) {
+        CrossCreaseLive::MatchFileChanged(file->m_guest_name, false);
         file->handle.reset();
     }
     file->is_opened = false;
