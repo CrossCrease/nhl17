@@ -3,6 +3,9 @@
 
 #include "core/crosscrease_live.h"
 
+#include "core/desync.h"
+#include <bit>
+#include <xxhash.h>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -62,6 +65,8 @@ constexpr std::array<Layout, 2> LAYOUTS{{
     {"1.00", 0x32acb0b, 0x46a7bac, 0x46a7bd0, 0x45fe890, 0x46d7540, 0x467f5f0, 0x3d64850, 0x3e52d08,
      0x3d645a8, 0x44fd538, 0x3d003c0},
 }};
+std::atomic<const Layout*> capture_layout{nullptr};
+Clock::time_point capture_start;
 constexpr int SLOT_COUNT = 14;
 constexpr u64 SLOT_SIZE = 0x720;
 constexpr u64 SLOT_ACTIVE = 0x130; // before the position
@@ -422,6 +427,7 @@ void SampleLoop(u64 base, const Layout* layout, Clock::time_point start) {
         if (!ok) {
             if (in_match) {
                 in_match = false;
+                CrossCrease::Desync::clock_key.store(0);
                 g_match.store(0);
                 std::lock_guard lock(g_mutex);
                 g_batch = Batch{};
@@ -440,6 +446,16 @@ void SampleLoop(u64 base, const Layout* layout, Clock::time_point start) {
         }
         const s64 ms =
             std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count();
+        if (CrossCrease::Desync::armed.load(std::memory_order_relaxed)) {
+            const u64 key = (u64{matches} << 32) | (static_cast<u64>(sample.period) << 24) |
+                            static_cast<u32>(sample.ticks);
+            static unsigned samples = 0;
+            if (CrossCrease::Desync::clock_key.exchange(key) != key && samples < 4096) {
+                ++samples;
+                LOG_WARNING(Core, "CCD1 C {} {} {} {} {} {}", ms, matches, sample.period,
+                            sample.ticks, Decimetres(sample.puck_x), Decimetres(sample.puck_z));
+            }
+        }
         if (sample.period != last_period) {
             last_period = sample.period;
             home_defends.clear(); // Ends swap every period.
@@ -570,6 +586,10 @@ void FindStats(u64 base, const Layout& l, Records* records) {
     };
     std::array<std::vector<Candidate>, VARS> candidates;
     std::array<std::vector<u64>, VARS> bound;
+    constexpr char style[] = "Tweak_GameStyleTweakSetting";
+    const auto style_hash = Fnv1(style);
+    const bool diagnostic = CrossCrease::Desync::armed.load();
+    u32 styles = 0;
     ScanHeap([&](u64 part, const u64* chunk, size_t words) {
         for (size_t w = 1; w + 2 < words; w++) {
             if (chunk[w] == binding) {
@@ -588,6 +608,16 @@ void FindStats(u64 base, const Layout& l, Records* records) {
                 continue;
             }
             const u32 hash = static_cast<u32>(chunk[w + VAR_HASH]);
+            if (diagnostic && hash == style_hash) {
+                char name[sizeof(style)]{};
+                u64 head{};
+                s32 value{};
+                const auto record = chunk[w + VAR_RECORD];
+                if (ReadGuest(chunk[w + VAR_NAME], name, sizeof(name)) &&
+                    !std::memcmp(name, style, sizeof(name)) && ReadGuest(record, &head, 8) &&
+                    head == base + l.value && ReadGuest(record + 0x20, &value, 4) &&
+                    value >= 0 && value <= 7) styles |= 1u << value;
+            }
             for (size_t k = 0; k < hashes.size(); k++) {
                 if (hash != hashes[k]) {
                     continue;
@@ -603,6 +633,9 @@ void FindStats(u64 base, const Layout& l, Records* records) {
             }
         }
     });
+    if (diagnostic && styles) {
+        LOG_WARNING(Core, "CCD1 T {} {}", g_match.load(), styles);
+    }
     const auto most_bound = [&bound](size_t k) {
         u64 best = 0;
         size_t best_count = 0;
@@ -1199,6 +1232,11 @@ void Start(u64 eboot_base) {
         return;
     }
     const auto start = Clock::now();
+    if (layout == &LAYOUTS[1]) {
+        capture_start = start;
+        capture_layout.store(layout);
+        CrossCrease::Desync::base.store(eboot_base);
+    }
     std::thread(SampleLoop, eboot_base, layout, start).detach();
     std::thread(StatsLoop, eboot_base, layout, start).detach();
     std::thread(SendLoop, start).detach();
@@ -1206,3 +1244,518 @@ void Start(u64 eboot_base) {
 }
 
 } // namespace CrossCreaseLive
+
+namespace CrossCrease::Desync {
+using namespace CrossCreaseLive;
+
+static std::atomic<u32> frame_number{0};
+
+static s64 Micros() {
+    return std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - capture_start).count();
+}
+
+void Datagram(char direction, const void* data, size_t size) {
+    static std::atomic<u32> packets{0};
+    const auto frame = frame_number.load(std::memory_order_relaxed);
+    if (!frame || frame > 7200 || !clock_key.load() || !data || size < 8 || size > 65535 ||
+        packets.fetch_add(1, std::memory_order_relaxed) >= 12288) {
+        return;
+    }
+    LOG_WARNING(Core, "CCD2 N {} {} {} {} {:016x}", Micros(), frame, direction, size,
+                XXH3_64bits(data, size));
+}
+
+struct SyncRecord {
+    u8 packet;
+    u8 reserved[3];
+    u32 checksum;
+    u32 timer;
+};
+static_assert(sizeof(SyncRecord) == 12);
+
+template <typename T>
+static bool ReadField(u64 object, u64 offset, T& value) {
+    return object && ReadGuest(object + offset, &value, sizeof(value));
+}
+
+// Only the SimThread fallback path supplies numeric SIMD operands. Keep logging
+// and formatting off that thread and bound the work on each display frame.
+struct DropCall {
+    u32 site, control, ticks;
+    u32 in[4], out[4];
+};
+constexpr u32 DropCapacity = 32768;
+struct Projection {
+    u32 ordinal, slot;
+    s32 multiplier;
+    u32 target[3], origin[3], motion[3];
+};
+
+struct GoalSource {
+    u32 index;
+    std::array<u32, 3> position, motion;
+    // Two orientation fields, movement heading (radians), speed.
+    std::array<u32, 4> direction{};
+    bool has_direction{};
+    bool operator==(const GoalSource&) const = default;
+};
+
+struct GoalEvent {
+    u32 ordinal, site, previous, previous_site, ticks, counter, countdown;
+    std::array<GoalSource, 2> sources;
+};
+
+struct Movement {
+    u32 site, ordinal, tick, countdown;
+    std::array<u32, 3> position, motion, destination, value, operand;
+    u32 heading, speed;
+};
+
+struct DropWindow {
+    std::array<std::array<Movement, 512>, 2> moves{};
+    std::array<u32, 2> count{};
+    bool writes_logged{};
+    std::array<GoalEvent, 1024> changes;
+    u32 change_count{}, changes_written{}, skipped{}, last_sample{}, last_site{};
+    std::array<Projection, 8192> projections;
+    u32 captured{}, written{};
+    std::array<DropCall, DropCapacity> calls;
+    u32 total{}, match{}, attempt{}, frame{}, emitted{};
+};
+static std::mutex drop_mutex;
+static std::atomic<bool> recording{false};
+static std::array<DropWindow, 2> drops{};
+static u32 frozen{};
+
+#if defined(_WIN32)
+static std::atomic<u32> heading_attempt{};
+
+static void SetHeadingWindow(u32 attempt) {
+    if (heading_attempt.exchange(attempt) != attempt) {
+        Core::SetHeadingCapture(attempt != 0);
+    }
+}
+
+// The 1.00 sender stores a 12-byte record without a position history. Take
+// the checksum inputs on the same thread immediately before publishing it.
+static bool Position(u64 entity, std::array<u32, 3>& xyz) {
+    u64 state{};
+    return ReadField(entity, 0x30, state) && ReadField(state, 0x30, xyz);
+}
+
+static void Native(const CONTEXT& c, u32 site, u64 image) {
+    static std::mutex mutex;
+    std::lock_guard lock{mutex};
+    static u32 sent{}, failures{}, attempt{}, last_match{}, previous{};
+    const auto match = g_match.load();
+    const auto frame = frame_number.load();
+    u32 ticks{};
+    if (!match || !frame || frame > 7200 || !ReadField(image, 0x46a7bd0, ticks)) return;
+    if (site == 0x183cae) {
+        static u32 resets{};
+        u64 setting{};
+        s32 limit{};
+        if (resets < 32 && c.R12 == image + 0x4528ce8 &&
+            ReadField(c.R12, 0x48, setting) && ReadField(setting, 0x34, limit) && limit > 0) {
+            ++resets;
+            LOG_WARNING(Core, "CCD3 R {} {} {} {} {}", frame, match, ticks,
+                        static_cast<u32>(c.Rax), limit);
+        }
+        return;
+    }
+    if (site != 0x1a221b) {
+        SyncRecord a{}, b{};
+        if (failures >= 32 || c.R15 >= 3 * 1280 ||
+            !ReadField(c.R11, 0, a) || !ReadField(c.Rcx, 8 + c.R15 * 4, b)) return;
+        const u32 reason = site == 0x1a1f74 ? 2 : site == 0x1a1f8c ? 3 : 4;
+        LOG_WARNING(Core, "CCD3 E {} {} {} 0 {} {} {} {:08x} {} {} {:08x} {}",
+                    frame, match, ++failures, ticks, reason, a.packet, a.checksum,
+                    a.timer, b.packet, b.checksum, b.timer);
+        return;
+    }
+    const auto index = static_cast<u32>(c.Rax);
+    SyncRecord record{};
+    if (sent >= 512 || index >= 1280 ||
+        !ReadField(c.R12, 0x10 + index * sizeof(record), record)) return;
+    if (match != last_match) {
+        last_match = match;
+        attempt = 1;
+    } else if (index <= previous) {
+        ++attempt;
+    }
+    previous = index;
+    ++sent;
+    u32 countdown{};
+    u64 puck{};
+    std::array<u64, 40> entities{};
+    std::array<std::array<u32, 3>, 41> xyz{};
+    bool ok = ReadField(image, 0x45fe888, countdown) && ReadField(image, 0x4642560, puck) &&
+              Position(puck, xyz[0]) && ReadField(image, 0x4642750, entities);
+    for (size_t i = 0; ok && i < entities.size(); ++i) ok = Position(entities[i], xyz[i + 1]);
+    std::string hex;
+    if (ok) {
+        for (const auto& v : xyz) {
+            fmt::format_to(std::back_inserter(hex), "{:08x}{:08x}{:08x}", v[0], v[1], v[2]);
+        }
+    } else {
+        hex = "-";
+    }
+    LOG_WARNING(Core, "CCD3 S {} {} {} {} {} {} {:08x} {} {:08x} {}", frame, match, attempt,
+                ticks, index, record.packet, record.checksum, record.timer, countdown, hex);
+}
+
+static bool IsDestination(u32 site) {
+    return site < 0x1ca000 || (site >= 0x210000 && site < 0x220000) || site >= 0x4f9200;
+}
+
+void RecordHeading(const void* context, u32 site) {
+    const auto& c = *static_cast<const CONTEXT*>(context);
+    const auto image = base.load();
+    if (site < 0x1b0000) {
+        Native(c, site, image);
+        return;
+    }
+    if (!recording.load()) return;
+    std::lock_guard lock{drop_mutex};
+    if (!recording.load() || frozen >= drops.size()) return;
+    auto& w = drops[frozen];
+    const bool target = IsDestination(site);
+    const auto owner = site >= 0x4f9200 ? c.R14 : site == 0x1c5dd4 ? c.Rdi : site == 0x213955 ? c.Rbx :
+                       site >= 0x213f23 ? c.R12 : c.R13;
+    for (u32 side = 0; side < 2; ++side) {
+        u64 team{}, player{}, state{};
+        if (!ReadField(image, 0x4642740 + side * 8, team) || !ReadField(team, 0x288, player) ||
+            !ReadField(player, 0x30, state) || !state) continue;
+        if (target ? owner != player : site < 0x200000 ? c.R15 != player :
+            (site == 0x401a59 || site >= 0x40b710 ? c.Rdi : c.Rbx) != state) continue;
+
+        Movement e{};
+        e.site = site;
+        e.ordinal = w.total;
+        if (!ReadField(image, 0x46a7bd0, e.tick) || !ReadField(image, 0x45fe888, e.countdown) ||
+            !ReadField(state, 0x30, e.position) || !ReadField(state, 0x50, e.motion) ||
+            !ReadField(player, 0xb40, e.destination) || !ReadField(state, 0x88, e.heading) ||
+            !ReadField(state, 0x90, e.speed)) return;
+        const auto reg = [&](int n, auto& v) {
+            std::memcpy(&v, &c.FltSave.XmmRegisters[n], sizeof(v));
+        };
+        // Export only identified operands, never arbitrary register lanes or pointers.
+        if (site == 0x1c7d81 || site == 0x1c8020 || site == 0x1c7d86 || site == 0x1c8025) {
+            reg(0, e.value);
+            const auto displacement = site == 0x1c7d81 || site == 0x1c8020 ? 0x70 : 0x130;
+            if (!ReadField(c.Rbp - displacement, 0, e.operand)) return;
+        } else if (site == 0x1c89e5) {
+            reg(5, e.value);
+            reg(1, e.operand);
+        } else if (site == 0x1c8b23) {
+            reg(1, e.value);
+            if (!ReadField(c.Rbp - 0x130, 0, e.operand)) return;
+        } else if (site == 0x1c8b40) {
+            reg(1, e.value);
+            reg(0, e.operand);
+        } else if (site == 0x1c8b67 || site == 0x4f925e) {
+            reg(1, e.value[0]);
+            reg(site == 0x1c8b67 ? 2 : 0, e.operand[0]);
+        } else if (site == 0x4f9285) {
+            reg(0, e.value);
+        } else if (site == 0x401a59 || site == 0x1ca31c) {
+            if (!ReadField(site == 0x401a59 ? c.Rsi : c.Rbp - 0x60, 0, e.value)) return;
+        } else if (site == 0x401bd6 || site == 0x401bee || site >= 0x40b710 ||
+                   site == 0x219dc5 || site == 0x21a36c) {
+            reg(0, e.value[0]);
+        } else if (site >= 0x1ca000 && site < 0x200000) {
+            reg(1, e.value);
+            if (site == 0x1ca13d) reg(2, e.operand);
+        } else {
+            reg(site == 0x401b6e ? 7 : site == 0x1c8972 ? 5 :
+                site == 0x1c68c8 || site == 0x1c68de ? 4 : 0, e.value);
+        }
+        auto& next = w.count[side];
+        w.moves[side][next++ % w.moves[side].size()] = e;
+        return;
+    }
+}
+
+static void CaptureGoalSources(DropWindow& window, const DropCall& call) {
+    const auto image = base.load();
+    if (call.ticks < 35910 || call.ticks > 36000) return;
+    // Increase sampling before the first clock change. Movement starts at 20:00.
+    const u32 stride = window.captured ? 16 : (call.ticks == 36000 ? 4 : 1);
+    if ((window.total - 1) % stride != 0) {
+        return;
+    }
+    GoalEvent e{};
+    e.ordinal = window.total;
+    e.site = call.site;
+    e.previous = window.last_sample;
+    e.previous_site = window.last_site;
+    e.ticks = call.ticks;
+    std::array<u64, 2> teams{};
+    std::array<u64, 40> entities{};
+    u64 clock{}, timer{};
+    if (!ReadField(image, 0x4642740, teams) || !ReadField(image, 0x4642750, entities) ||
+        !ReadField(image, 0x4642558, clock) || !ReadField(clock, 0x378, timer) ||
+        !ReadField(timer, 0x10, e.counter) || !ReadField(image, 0x45fe888, e.countdown)) {
+        ++window.skipped;
+        return;
+    }
+    for (size_t side = 0; side < teams.size(); ++side) {
+        u64 player{}, state{};
+        if (!ReadField(teams[side], 0x288, player) || !player) {
+            ++window.skipped;
+            return;
+        }
+        const auto it = std::find(entities.begin(), entities.end(), player);
+        auto& source = e.sources[side];
+        if (it == entities.end() || !ReadField(player, 0x30, state) ||
+            !ReadField(state, 0x30, source.position) || !ReadField(state, 0x50, source.motion)) {
+            ++window.skipped;
+            return;
+        }
+        source.index = static_cast<u32>(it - entities.begin()) + 1;
+        std::array<u32, 3> angles{};
+        u32 speed{};
+        if (ReadField(state, 0x80, angles) && ReadField(state, 0x90, speed) &&
+            (speed & 0x7fffffffu) <= 0x42000000u &&
+            std::all_of(angles.begin(), angles.end(),
+                        [](u32 v) { return (v & 0x7fffffffu) <= 0x41800000u; })) {
+            source.direction = {angles[0], angles[1], angles[2], speed};
+            source.has_direction = true;
+        }
+        for (size_t i = 0; i < 3; ++i) {
+            if ((source.position[i] & 0x7fffffffu) > 0x42000000u ||
+                (source.motion[i] & 0x7fffffffu) > 0x42000000u) {
+                ++window.skipped;
+                return;
+            }
+        }
+    }
+    window.last_sample = e.ordinal;
+    window.last_site = e.site;
+    if (window.change_count) {
+        const auto& last = window.changes[(window.change_count - 1) % window.changes.size()];
+        if (last.sources == e.sources && last.ticks == e.ticks && last.counter == e.counter &&
+            last.countdown == e.countdown) {
+            return;
+        }
+    }
+    window.changes[window.change_count++ % window.changes.size()] = e;
+}
+
+// The seven-slot distance loop advances R14 by 16, R11 holds the slot.
+static void CaptureProjection(DropWindow& window, const CONTEXT& c, u32 site) {
+    // The two direct distance tests subtract [rdi] and [rsi] without projection.
+    // They have no slot, velocity or multiplier. Their site identifies this case.
+    if (site != 0x566d98) {
+        if (window.captured == window.projections.size()) return;
+        auto& p = window.projections[window.captured];
+        const bool reversed = site == 0x5bec0e;
+        if (ReadField(reversed ? c.Rsi : c.Rdi, 0, p.target) &&
+            ReadField(reversed ? c.Rdi : c.Rsi, 0, p.origin)) {
+            p.slot = 7;
+            p.ordinal = window.total;
+            ++window.captured;
+        }
+        return;
+    }
+    if (window.captured == window.projections.size() || c.R11 >= 7) return;
+    auto& p = window.projections[window.captured];
+    if (!ReadField(c.R9, 0x34, p.multiplier) || !ReadField(c.Rbx, 0, p.target) ||
+        !ReadField(c.R14, 0, p.origin) || !ReadField(c.R14, 0x70, p.motion)) {
+        return;
+    }
+    p.slot = static_cast<u32>(c.R11);
+    p.ordinal = window.total;
+    ++window.captured;
+}
+#endif
+
+void RecordDrop(const void* context, u32 site, bool root, u32 control, const u32* in,
+                const u32* out) {
+    if (!recording.load(std::memory_order_relaxed) || site >= 0x80000000u) {
+        return;
+    }
+    std::lock_guard lock{drop_mutex};
+    if (!recording.load() || frozen >= drops.size()) {
+        return;
+    }
+    auto& window = drops[frozen];
+    auto& call = window.calls[window.total++ % DropCapacity];
+    call.site = site | (root ? 0x80000000u : 0);
+    call.control = control;
+    const auto* layout = capture_layout.load();
+    if (!layout || !ReadGuest(base.load() + layout->ticks, &call.ticks, sizeof(call.ticks)) ||
+        call.ticks > 216000) {
+        call.ticks = UINT32_MAX;
+    }
+#if defined(_WIN32)
+    CaptureGoalSources(window, call);
+    if (root && (site == 0x566d98 || site == 0x5a544b || site == 0x5bec0e) &&
+        (call.ticks == 35940 || call.ticks == 35910)) {
+        CaptureProjection(window, *static_cast<const CONTEXT*>(context), site);
+    }
+#endif
+    std::memcpy(call.in, in, sizeof(call.in));
+    std::memcpy(call.out, out, sizeof(call.out));
+}
+
+static void UpdateDrops(u32 match, u32 frame, const Sample& sample) {
+    static u32 attempt{};
+    static bool moving{};
+    if (frozen < drops.size()) {
+        if (match == 1 && sample.period == 0 && sample.ticks == 36000 && !recording.load()) {
+            std::lock_guard lock{drop_mutex};
+            attempt = frozen + 1;
+            auto& current = drops[frozen];
+            current.total = current.captured = current.change_count = current.skipped = 0;
+            current.last_sample = current.last_site = 0;
+            moving = false;
+            recording.store(true);
+#if defined(_WIN32)
+            SetHeadingWindow(attempt);
+#endif
+        }
+        moving |= sample.ticks < 36000;
+        if (recording.load() && (sample.ticks <= 35910 || (moving && sample.ticks == 36000) ||
+                                 match != 1 || frame == 7200)) {
+            std::lock_guard lock{drop_mutex};
+            recording.store(false);
+#if defined(_WIN32)
+            SetHeadingWindow(0);
+#endif
+            auto& window = drops[frozen++];
+            window.match = 1;
+            window.attempt = attempt;
+            window.frame = frame;
+        }
+    }
+    for (u32 n = 0; n < frozen; ++n) {
+        auto& window = drops[n];
+        if (!window.writes_logged) {
+            window.writes_logged = true;
+            for (u32 side = 0; side < 2; ++side) {
+                const auto& moves = window.moves[side];
+                const auto end = window.count[side];
+                for (u32 i = end > moves.size() ? end - moves.size() : 0; i < end; ++i) {
+                    const auto& e = moves[i % moves.size()];
+                    std::string hex;
+                    for (const auto& v : {e.position, e.motion, e.destination, e.value, e.operand}) {
+                        for (auto f : v) fmt::format_to(std::back_inserter(hex), "{:08x}", f);
+                    }
+                    fmt::format_to(std::back_inserter(hex), "{:08x}{:08x}", e.heading, e.speed);
+                    const bool target = IsDestination(e.site);
+                    LOG_WARNING(Core, "{} {} {} {} {} {} {} {} {:x} {}", target ? "CCD8 T" : "CCD7 H",
+                                window.attempt, side, end, i, e.ordinal, e.tick, e.countdown, e.site, hex);
+                }
+            }
+        }
+        const u32 retained = std::min(window.change_count, static_cast<u32>(window.changes.size()));
+        for (int batch = 0; batch < 16 && window.changes_written < retained; ++batch) {
+            const auto idx = window.change_count - retained + window.changes_written++;
+            const auto& e = window.changes[idx % window.changes.size()];
+            std::string hex;
+            auto it = std::back_inserter(hex);
+            for (const auto& source : e.sources) {
+                fmt::format_to(it, "{:08x}", source.index);
+                for (u32 v : source.position) fmt::format_to(it, "{:08x}", v);
+                for (u32 v : source.motion) fmt::format_to(it, "{:08x}", v);
+            }
+            if (e.sources[0].has_direction && e.sources[1].has_direction) {
+                for (const auto& source : e.sources) {
+                    for (u32 v : source.direction) fmt::format_to(it, "{:08x}", v);
+                }
+            }
+            LOG_WARNING(Core, "CCD6 G {} {} {} {} {} {:08x} {} {:08x} {} {} {} {}",
+                        window.attempt, window.change_count, idx, window.skipped, e.ordinal,
+                        e.site, e.previous, e.previous_site, e.ticks, e.counter, e.countdown, hex);
+        }
+        for (int batch = 0; batch < 12 && window.written < window.captured; ++batch) {
+            std::string hex;
+            hex.reserve(960);
+            for (int i = 0; i < 10 && window.written < window.captured; ++i) {
+                const auto& p = window.projections[window.written++];
+                auto it = std::back_inserter(hex);
+                fmt::format_to(it, "{:08x}{:08x}{:08x}", p.ordinal, p.slot,
+                               static_cast<u32>(p.multiplier));
+                for (u32 v : p.target) fmt::format_to(it, "{:08x}", v);
+                for (u32 v : p.origin) fmt::format_to(it, "{:08x}", v);
+                for (u32 v : p.motion) fmt::format_to(it, "{:08x}", v);
+            }
+            LOG_WARNING(Core, "CCD5 P {} {} {}", window.attempt, window.captured, hex);
+        }
+        const u32 size = std::min(window.total, DropCapacity);
+        for (int batch = 0; batch < 32 && window.emitted < size; ++batch) {
+            const u32 start = window.emitted;
+            std::string hex;
+            hex.reserve(1056);
+            while (window.emitted < size && window.emitted - start < 12) {
+                const auto& c = window.calls[(window.total - size + window.emitted++) % DropCapacity];
+                auto it = std::back_inserter(hex);
+                fmt::format_to(it, "{:08x}{:08x}{:08x}", c.site, c.control, c.ticks);
+                for (u32 v : c.in) fmt::format_to(it, "{:08x}", v);
+                for (u32 v : c.out) fmt::format_to(it, "{:08x}", v);
+            }
+            LOG_WARNING(Core, "CCD4 D {} {} {} {} {} {}", window.match, window.attempt,
+                        window.frame, window.total, start, hex);
+        }
+    }
+}
+
+void Frame() {
+    const auto* l = capture_layout.load();
+    const u32 match = g_match.load();
+    if (!l || !match || frame_number.load() >= 7201) {
+        recording.store(false, std::memory_order_relaxed);
+#if defined(_WIN32)
+        SetHeadingWindow(0);
+#endif
+        return;
+    }
+    const auto frame = ++frame_number;
+    if (frame > 7200) {
+        return;
+    }
+    const auto us = Micros();
+    const auto origin = base.load();
+    Sample sample;
+    if (!ReadSample(origin, *l, &sample)) {
+        return;
+    }
+    UpdateDrops(match, frame, sample);
+    // Preserve float bits for exact comparisons and slot order even for absent players.
+    std::array<u32, 45> values{};
+    u32 mask = 0;
+    const auto position = [&](int slot, u64 offset) {
+        float pos[3]{};
+        if (ReadGuest(origin + offset, pos, sizeof(pos)) && Plausible(pos[0], pos[2]) &&
+            std::isfinite(pos[1]) && std::fabs(pos[1]) < 32.0f) {
+            mask |= 1u << slot;
+            for (int i = 0; i < 3; ++i) {
+                values[slot * 3 + i] = std::bit_cast<u32>(pos[i]);
+            }
+        }
+    };
+    position(0, l->puck);
+    for (int i = 0; i < SLOT_COUNT; ++i) {
+        const auto at = l->slots + i * SLOT_SIZE;
+        s32 head[2]{};
+        if (ReadGuest(origin + at - SLOT_ACTIVE, head, sizeof(head)) && head[0] == 1 &&
+            (head[1] == 0 || head[1] == 1)) {
+            position(1 + i, at);
+        }
+    }
+    s32 end_ticks;
+    if (!(mask & 1) || !ReadGuest(origin + l->ticks, &end_ticks, 4) ||
+        end_ticks != sample.ticks || match != g_match.load()) {
+        return;
+    }
+    std::string hex;
+    hex.reserve(360);
+    for (const auto value : values) {
+        fmt::format_to(std::back_inserter(hex), "{:08x}", value);
+    }
+    LOG_WARNING(Core, "CCD2 F {} {} {} {} {} {} {} {} {:016x} {}", us, frame, match,
+                sample.period, sample.ticks, random_calls.load(), last_math.load(), mask,
+                XXH3_64bits(values.data(), sizeof(values)), hex);
+}
+} // namespace CrossCrease::Desync

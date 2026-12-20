@@ -26,6 +26,8 @@
 #include "common/decoder.h"
 #include "common/signal_context.h"
 #include "common/types.h"
+#include "common/thread.h"
+#include "core/desync.h"
 #include "core/signals.h"
 #include "core/tls.h"
 #include "cpu_patches.h"
@@ -2098,6 +2100,192 @@ bool IsInPlaceMemoryPatch(ZydisMnemonic mnemonic) {
     return mnemonic == ZYDIS_MNEMONIC_MOVNTSS || mnemonic == ZYDIS_MNEMONIC_MOVNTSD;
 }
 
+// CUSA04326 01.00. Only decoded, position-independent instructions are replayed.
+// Register only committed relocations: the planner can discard speculative spans.
+struct TracePoint {
+    u32 offset, length;
+    u64 signature;
+};
+constexpr TracePoint TracePoints[] = {
+    {0x183cae, 4, 0x244c8b4920468941ULL},
+    {0x1c7d81, 5, 0x58f8c5904559f8c5ULL}, // vmulps xmm0,xmm0,[rbp-70h]
+    {0x1c7d86, 8, 0xfffffed09d58f8c5ULL}, // vaddps xmm3,xmm0,[rbp-130h]
+    {0x1c7fc8, 8, 0xfffffef08529f8c5ULL}, // vmovaps [rbp-110h],xmm0
+    {0x1c8020, 5, 0x58f8c5904559f8c5ULL}, // vmulps xmm0,xmm0,[rbp-70h]
+    {0x1c8025, 8, 0xfffffed0ad58f8c5ULL}, // vaddps xmm5,xmm0,[rbp-130h]
+    {0x1c89e5, 4, 0x579e3c4e15cd0c5ULL}, // vsubps xmm4,xmm5,xmm1
+    {0x1c8b23, 8, 0xfffffed08d5cf0c5ULL}, // vsubps xmm1,xmm1,[rbp-130h]
+    {0x1c8b40, 4, 0xc859f8c5c059f0c5ULL}, // vmulps xmm0,xmm1,xmm0
+    {0x1c8b67, 4, 0xf429860fca2ef8c5ULL}, // vucomiss xmm1,xmm2
+    {0x4f925e, 4, 0xc79e3c4c05cf2c5ULL}, // vsubss xmm0,xmm1,xmm0
+    {0x4f9285, 4, 0x10c483480329f8c5ULL}, // vmovaps [rbx],xmm0
+
+    {0x1a221b, 8, 0x3c1024848941ULL},
+    {0x1a1f74, 7, 0xbe0002d098bf8b48ULL},
+    {0x1a1f8c, 7, 0xbe0002d098bf8b48ULL},
+    {0x1a1fa4, 7, 0xbe0002d098bf8b48ULL},
+    {0x1c5dd4, 8, 0xb408729f8c5ULL},
+    {0x1c5e5f, 9, 0xb40852978c1c4ULL},
+    {0x1c62c1, 9, 0xb40852978c1c4ULL},
+    {0x1c63f4, 9, 0xb40852978c1c4ULL},
+    {0x1c64d3, 9, 0xb40852979c1c4ULL},
+    {0x1c6652, 9, 0xb40852978c1c4ULL},
+    {0x1c67b9, 9, 0xb40852978c1c4ULL},
+    {0x1c68c8, 9, 0xb40a52978c1c4ULL},
+    {0x1c68de, 9, 0xb40a52978c1c4ULL},
+    {0x1c7f91, 9, 0xb40852978c1c4ULL},
+    {0x1c8227, 9, 0xb40852978c1c4ULL},
+    {0x1c8421, 9, 0xb40852978c1c4ULL},
+    {0x1c8437, 9, 0xb40852978c1c4ULL},
+    {0x1c84cc, 9, 0xb40852979c1c4ULL},
+    {0x1c86f9, 9, 0xb40852979c1c4ULL},
+    {0x1c893a, 9, 0xb40852979c1c4ULL},
+    {0x1c8972, 9, 0xb40ad2978c1c4ULL},
+    {0x213955, 8, 0xb408329f8c5ULL},
+    {0x213f23, 10, 0xb4024842979c1c4ULL},
+    {0x219dc5, 10, 0xb402484117ac1c4ULL},
+    {0x21a36c, 10, 0xb402484117ac1c4ULL},
+    {0x1ca069, 5, 0x481574304e5cf0c5ULL},
+    {0x1ca13d, 4, 0x4e5cf0c5ca59f0c5ULL},
+    {0x1ca141, 5, 0x57e8c5504e5cf0c5ULL},
+    {0x1ca14a, 5, 0x59f0c5c04d29f8c5ULL},
+    {0x1ca246, 5, 0x59e2c5504b58f0c5ULL},
+    {0x1ca253, 5, 0xbf8041a04d29f8c5ULL},
+    {0x1ca31c, 5, 0x59f0c5a04d28f8c5ULL},
+    {0x401a59, 4, 0xc057f8c53e28f8c5ULL},
+    {0x401b6e, 5, 0xc2f2c5507b29f8c5ULL},
+    {0x401bd6, 8, 0x888311fac5ULL},
+    {0x401bee, 8, 0x908311fac5ULL},
+    {0x401d48, 5, 0x8b48504329f8c5ULL},
+    {0x401e41, 5, 0xc48348504329f8c5ULL},
+    {0x40b6dd, 5, 0xc48348304329f8c5ULL},
+    {0x40b720, 8, 0x888711fac5ULL},
+    {0x40b7e4, 8, 0x888711fac5ULL},
+    {0x40b854, 8, 0x888711fac5ULL},
+};
+
+struct TraceGate {
+    u64* target;
+    u64 address;
+    int lane;
+    bool root;
+};
+static std::map<u64, TraceGate> pending_traces;
+static std::map<u64, TraceGate> traces;
+
+static void EmitTrace(Xbyak::CodeGenerator& c, void* address, int lane, bool root) {
+    c.align(8);
+    c.dq(0x90660000000225ffULL); // jmp [rip+2], padding, aligned destination
+    auto* gate = reinterpret_cast<u64*>(const_cast<u8*>(c.getCurr()));
+    const auto ip = reinterpret_cast<u64>(address);
+    c.dq(reinterpret_cast<u64>(gate + 1) + 2);
+    c.ud2();
+    pending_traces[ip] = {gate, ip, lane, root};
+}
+
+static void GenerateTrace(void* address, const ZydisDecodedInstruction& instruction,
+                          const ZydisDecodedOperand*, Xbyak::CodeGenerator& c) {
+    EmitTrace(c, address, -1, false);
+    c.db(static_cast<const u8*>(address), instruction.length);
+}
+static const PatchInfo TraceInstruction{nullptr, GenerateTrace, true};
+
+#if defined(_WIN32)
+static void RecordSimulationMath(void* ctx, uintptr_t address, bool root,
+                                 const u32* in, const u32* out) {
+    using namespace CrossCrease::Desync;
+    const auto origin = base.load(std::memory_order_relaxed);
+    if (!origin || address < origin || address - origin > UINT32_MAX) {
+        return;
+    }
+    static thread_local const bool simulation = Common::GetCurrentThreadName() == "SimThread";
+    if (!simulation) {
+        return;
+    }
+    // Keep every lane of all 32 calls significant, including the oldest call.
+    struct Window {
+        u64 history[32]{};
+        u64 hash{};
+        void Add(u64 count, u64 value) {
+            constexpr u64 factor = 0x9e3779b185ebca87ull;
+            constexpr u64 power = [] {
+                u64 p = 1;
+                for (int i = 0; i < 32; ++i) {
+                    p *= factor;
+                }
+                return p;
+            }();
+            auto& oldest = history[count % 32];
+            hash = hash * factor + value - oldest * power;
+            oldest = value;
+        }
+    };
+    struct Trace {
+        u64 count{}, last{};
+        Window sites{}, inputs{}, outputs{};
+        u32 samples{};
+        u32 control{UINT32_MAX};
+    };
+    static thread_local Trace state;
+    const auto& c = *static_cast<EXCEPTION_POINTERS*>(ctx)->ContextRecord;
+    const u32 control = ((c.MxCsr & 0xffc0u) << 16) | c.FltSave.ControlWord;
+    const auto offset = static_cast<u32>(address - origin);
+    RecordDrop(&c, offset, root, control, in, out);
+    if (state.samples >= 8192) {
+        return;
+    }
+    const auto mix = [](u64 value) {
+        value ^= value >> 30;
+        value *= 0xbf58476d1ce4e5b9ull;
+        value ^= value >> 27;
+        value *= 0x94d049bb133111ebull;
+        return value ^ (value >> 31);
+    };
+    const auto lanes = [mix](const u32* v) {
+        return mix((u64{v[0]} << 32) | v[1]) ^ (mix((u64{v[2]} << 32) | v[3]) * 3);
+    };
+    state.sites.Add(state.count, mix(offset));
+    state.inputs.Add(state.count, lanes(in));
+    state.outputs.Add(state.count, lanes(out));
+    ++state.count;
+    const auto gap = state.count - state.last;
+    if (control == state.control && gap < 4096 &&
+        (gap < 128 || (mix(state.inputs.hash ^ state.sites.hash) & 511) != 0)) {
+        return;
+    }
+    state.control = control;
+    state.last = state.count;
+    last_math.store(state.count, std::memory_order_relaxed);
+    ++state.samples;
+    LOG_WARNING(Core, "CCD1 S {} {} {:x} {:x} {:016x} {:016x} {:016x}",
+                state.count, clock_key.load(std::memory_order_relaxed), offset, control,
+                state.sites.hash, state.inputs.hash, state.outputs.hash);
+}
+
+
+static bool HandleTrace(void* context, void* rip) {
+    if (!CrossCrease::Desync::armed.load()) {
+        return false;
+    }
+    const auto it = traces.find(reinterpret_cast<u64>(rip));
+    if (it == traces.end()) {
+        return false;
+    }
+    auto& c = *static_cast<EXCEPTION_POINTERS*>(context)->ContextRecord;
+    c.Rip += 2;
+    const auto& t = it->second;
+    if (t.lane < 0) {
+        CrossCrease::Desync::RecordHeading(&c, static_cast<u32>(t.address - CrossCrease::Desync::base.load()));
+    } else {
+        u32 input[4], output[4];
+        std::memcpy(input, reinterpret_cast<void*>(c.Rsp + 48), sizeof(input));
+        std::memcpy(output, &c.FltSave.XmmRegisters[t.lane], sizeof(output));
+        RecordSimulationMath(context, t.address, t.root, input, output);
+    }
+    return true;
+}
+#endif
+
 static void GenerateExactEstimate(void* address, const ZydisDecodedInstruction& instruction,
                                   const ZydisDecodedOperand* operands, Xbyak::CodeGenerator& c) {
     const auto reg = ZydisToXbyakRegisterOperand(operands[0]);
@@ -2112,8 +2300,9 @@ static void GenerateExactEstimate(void* address, const ZydisDecodedInstruction& 
 
     // Estimate instructions leave MXCSR unchanged, even for zero and negative inputs.
     // Mask exceptions and round to nearest locally, then restore the caller's full state.
-    constexpr int frame = GuestRedZoneSize + 48;
+    constexpr int frame = GuestRedZoneSize + 64;
     c.lea(rsp, ptr[rsp - frame]);
+    c.vmovups(ptr[rsp + 48], dst);
     c.vmovups(ptr[rsp], one.cvt256());
     c.stmxcsr(ptr[rsp + 32]);
     c.mov(dword[rsp + 36], 0x1f80);
@@ -2126,6 +2315,7 @@ static void GenerateExactEstimate(void* address, const ZydisDecodedInstruction& 
     c.vdivps(dst, one, dst);
     c.ldmxcsr(ptr[rsp + 32]);
     c.vmovups(one.cvt256(), ptr[rsp]);
+    EmitTrace(c, address, dst.getIdx(), instruction.mnemonic == ZYDIS_MNEMONIC_VRSQRTPS);
     c.lea(rsp, ptr[rsp + frame]);
 }
 
@@ -2162,6 +2352,17 @@ static RedZonePatchResult PatchSegmentStatically(u64 segment_addr, u64 segment_s
     }
 
     const uintptr_t segment_end = segment_addr + segment_size;
+    std::map<uintptr_t, u32> trace_sites;
+    if (exact_math) {
+        const auto image = reinterpret_cast<uintptr_t>(module->start);
+        for (const auto& point : TracePoints) {
+            const auto ip = image + point.offset;
+            if (ip >= segment_addr && ip + 9 <= segment_end &&
+                !std::memcmp(reinterpret_cast<void*>(ip), &point.signature, sizeof(u64))) {
+                trace_sites.emplace(ip, point.length);
+            }
+        }
+    }
     std::vector<uintptr_t> starts;
     starts.reserve(function_starts.size());
     for (const uintptr_t start : function_starts) {
@@ -2208,6 +2409,12 @@ static RedZonePatchResult PatchSegmentStatically(u64 segment_addr, u64 segment_s
         // the relocation pass below.
         for (auto& [address, decoded] : function.instructions) {
             if (exact_math) {
+                if (auto t = trace_sites.find(address);
+                    t != trace_sites.end() && t->second == decoded.instruction.length) {
+                    rewrite_sites.emplace(address, InstructionRewrite{.cpu_patch = &TraceInstruction});
+                    ++result.cpu_patch_instruction_count;
+                    continue;
+                }
                 const auto op = decoded.instruction.mnemonic;
                 if (op == ZYDIS_MNEMONIC_VRCPPS || op == ZYDIS_MNEMONIC_VRSQRTPS) {
                     rewrite_sites.emplace(address, InstructionRewrite{.cpu_patch = &ExactEstimate});
@@ -2336,6 +2543,11 @@ static RedZonePatchResult PatchSegmentStatically(u64 segment_addr, u64 segment_s
                     ++result.patched_memory_instruction_count;
                 }
                 if (rewrite->second.cpu_patch != nullptr) {
+                    if (exact_math && (rewrite->second.cpu_patch == &TraceInstruction ||
+                                       rewrite->second.cpu_patch == &ExactEstimate)) {
+                        const auto& gate = pending_traces.at(decoded->address);
+                        traces.emplace(reinterpret_cast<u64>(gate.target + 1), gate);
+                    }
                     result.patched_estimate_count += rewrite->second.cpu_patch == &ExactEstimate;
                     ++result.patched_cpu_patch_instruction_count;
                 }
@@ -2784,6 +2996,17 @@ static void PatchUncoveredCpuInstructions(u64 segment_addr, const AddressRanges&
     }
 }
 
+#if defined(_WIN32)
+void SetHeadingCapture(bool enabled) {
+    const auto image = CrossCrease::Desync::base.load();
+    for (const auto& [trap, gate] : traces) {
+        // Keep native sender and mismatch branches active throughout the armed session.
+        const bool sync = gate.lane < 0 && gate.address - image < 0x1b0000;
+        std::atomic_ref<u64>(*gate.target).store(trap + (enabled || sync ? 0 : 2));
+    }
+}
+#endif
+
 RedZonePatchResult PatchDeterministicEstimates(u64 segment_addr, u64 segment_size,
                                                std::span<const uintptr_t> function_starts,
                                                bool red_zone_protection) {
@@ -2816,6 +3039,11 @@ static bool PatchesAccessViolationHandler(void* context, void* /* fault_address 
 
 static bool PatchesIllegalInstructionHandler(void* context) {
     void* code_address = Common::GetRip(context);
+#ifdef _WIN32
+    if (HandleTrace(context, code_address)) {
+        return true;
+    }
+#endif
 #if defined(_WIN32)
     // Windows static guest red-zone protection
     const bool inspect_short_cpu_patch =

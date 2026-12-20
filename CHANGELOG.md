@@ -4,6 +4,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- Windows NHL 17 1.00 CPU sync builds can save a local F8 report to compare Game Style, puck drops, player movement and online sync between two PCs.
+
 - Test deterministic CPU math on Windows for mixed Intel and AMD matches in NHL 17 1.00.
 
 - Discord shows the match mode above the live score and period. The home team comes first. If either abbreviation is unavailable, the score uses Home and Away.

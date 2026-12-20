@@ -6,6 +6,12 @@ SPDX-License-Identifier: GPL-2.0-or-later
 
 # CrossCrease NHL 17
 
+### Faceoff diagnostics on Windows (cpu-sync branch, unreleased)
+
+For NHL 17 CUSA04326 01.00, start the same diagnostic build through the CrossCrease starter on both PCs. Press **F8 once at the main menu** on each PC and acknowledge the confirmation. Start one Online Versus match. If the opening faceoff repeats, allow two drops in that match. Otherwise play through the first stoppage. Close NHL 17 normally. Choose **Yes** to run the CPU test and save a local JSON file. Keep the two files from that same match together. No automatic upload occurs.
+
+Recording may slow the opening faceoff. It ends with the session. A CPU-only or partial report cannot establish that the game stayed in sync. See [the comparison guide](documents/faceoff-diagnostics.md) for what the report measures and how to interpret it.
+
 ### Windows CPU sync test (0.4.20-intel.amd.cpu.1)
 
 Both players need CUSA04326 01.00, the same test runtime, matching rosters and the same frame rate (use 60). Turn off the game update. In Game settings > Downloads choose Check for prerelease in launcher 0.20.1 or List prereleases in the test launcher. Confirm the Intel and AMD test version. Check the version in the window title. Keep each player's nhl17_log.txt after the match and record the period, time and score of any divergence. Return to stable in Downloads.
