@@ -4,6 +4,7 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "common/types.h"
@@ -24,6 +25,8 @@ struct Scoreboard {
 };
 
 Scoreboard CurrentScore();
+void MatchFileChanged(std::string_view path, bool opened);
+bool MatchPresentationActive();
 bool CopyGuestData(const void* data, char* destination, u64 size);
 
 // Called once the game's main executable is loaded. Does nothing for other games or for an

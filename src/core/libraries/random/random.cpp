@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "random.h"
+#include "core/desync.h"
 #include "random_error.h"
 
 #include "common/logging/log.h"
@@ -18,6 +19,9 @@ s32 PS4_SYSV_ABI sceRandomGetRandomNumber(u8* buf, std::size_t size) {
 
     for (auto i = 0; i < size; ++i) {
         buf[i] = std::rand() & 0xFF;
+    }
+    if (CrossCrease::Desync::armed.load(std::memory_order_relaxed)) {
+        CrossCrease::Desync::random_calls.fetch_add(1, std::memory_order_relaxed);
     }
     return ORBIS_OK;
 }
