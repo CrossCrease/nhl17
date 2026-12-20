@@ -16,7 +16,8 @@ param(
     [string]$OutputDirectory = '',
     [string]$ServerAddress = '',
     [string]$Repository = 'CrossCrease/nhl17',
-    [string]$MinimumLauncher = '0.7.0'
+    [string]$MinimumLauncher = '0.7.0',
+    [string]$SourceCommit = ''
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
@@ -55,6 +56,14 @@ function New-Package([string]$Folder, [string]$FileName) {
 }
 
 $sourceUrl = "https://github.com/$Repository/tree/v$version"
+$notesUrl = "https://github.com/$Repository/releases/tag/v$version"
+if ($SourceCommit) {
+    if (!$version.Contains('-') -or $SourceCommit -notmatch '^[0-9a-f]{40}$') {
+        throw 'A source commit is only supported for prereleases and must be a full Git SHA.'
+    }
+    $sourceUrl = "https://github.com/$Repository/tree/$SourceCommit"
+    $notesUrl = "https://github.com/$Repository/blob/$SourceCommit/CHANGELOG.md"
+}
 $notice = @"
 CrossCrease NHL 17 runtime $version
 
@@ -133,7 +142,7 @@ $feed = [ordered]@{
     release = $version
     prerelease = $version.Contains('-')
     published = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd')
-    notes_url = "https://github.com/$Repository/releases/tag/v$version"
+    notes_url = $notesUrl
     source_url = $sourceUrl
     minimum_launcher = $MinimumLauncher
     changes = $changes
