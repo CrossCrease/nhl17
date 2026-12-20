@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2025-2026 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "core/desync.h"
 #include <algorithm>
 #include <cstdlib>
 #include <limits>
@@ -253,6 +254,9 @@ void VideoOutDriver::Flip(const Request& req) {
     // Update flip status.
     auto* port = req.port;
     port->CompleteFlip(req.index);
+    if (CrossCrease::Desync::armed.load(std::memory_order_relaxed)) {
+        CrossCrease::Desync::Frame();
+    }
 
     {
         std::unique_lock lock{port->port_mutex};

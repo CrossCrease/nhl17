@@ -4,22 +4,6 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
-- Give late 60 Hz match cinematics a short window to finish before the next refresh in paced and ready presentation modes. Report recovered flips separately from missed slots.
-- Reduce GPU memory allocation stalls during arena transitions and intro skips by sharing sparse buffer allocations across small requests.
-- Target 60 FPS for NHL 17 1.00 match intros, stoppages and replays at 60 Hz. Keep front-end pacing and report original and effective rates separately.
-- Reuse GPU page snapshots for synchronous single-page reads to avoid waiting on unrelated GPU work. Keep exact downloads for missing or outdated data.
-
-- Check the starting address first for exact texture matches and avoid temporary allocations when checking image edges within one memory page. Command profiling now separates lookup, tracking and protection time.
-- Keep frame-rate changes in timing.log so gameplay measurements can exclude half-rate cutscenes and transitions.
-
-- On Windows builds using the MSVC standard library, split large CPU-backed texture uploads into four parallel copies to reduce stalls without changing texture quality.
-
-- Add a breakdown of slow GPU command batches to optional performance scope logs, including texture staging, shader work and waits.
-
-- Skip unused shader patch lookups and repeated shader binary reads. Move compiled data to the cache writer, drain pending writes at shutdown and avoid redundant Vulkan progress queries after successful waits.
-
-- In paced mode, wait directly for the scheduled presentation of an already drawn frame. Performance logs now measure timer waits and wake-up lateness.
-
 - Document how to retry a Drop-In 2v2 invite after both teammates select goalie.
 
 - Invite two teams of two through CrossCreaseNet in base-game Online Team Play and EASHL Drop-In. F3 shows when all four players can search.
@@ -28,6 +12,13 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 - Developer tool: `tools/run_nhl17_server.ps1 -BaseOnly` starts the base game (1.00) against a
   test server, so online modes can be tested on 1.00, the version most players run.
+
+## 0.4.21 — Smoother match scenes, faster texture loading and F8 faceoff reports
+
+- NHL 17 1.00 now targets 60 fps for match intros, replays and stoppages at 60 Hz. In paced and ready modes, a short recovery window lets slightly late cinematic frames finish.
+- Reduce rendering stalls with faster texture lookups, parallel uploads, fewer shader cache reads, shared GPU allocations and reuse of current GPU readbacks. Optional timing logs now show frame-rate changes.
+- Press F8 once at the main menu on Windows with NHL 17 1.00 to record a local faceoff report. Both players can save a report after closing the game to compare Game Style, puck drops, player movement and online sync. Nothing is uploaded automatically.
+- Use consistent vector math on Windows for NHL 17 1.00. Mixed-CPU online play still needs testing.
 
 - Discord shows the match mode above the live score and period. The home team comes first. If either abbreviation is unavailable, the score uses Home and Away.
 - With a compatible game server, players can opt in to show their one-on-one Online Versus opponent on Discord. Set General.crosscrease_discord_opponents to true in user/config.json while the game is closed. This setting is off by default.
@@ -43,6 +34,9 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 - Discord shows the game cover, CrossCrease badge, 'Plays on CrossCrease' and elapsed time. This is on by default after updating when Discord Desktop is running and activity sharing is allowed. To opt out for this game, set General.crosscrease_discord_presence to false in user/config.json while the game is closed.
 - The runtime log is now nhl17_log.txt and includes CPU and GPU details. Launch and runtime logs hide personal paths.
 
+## 0.4.20-intel.amd.cpu.1 - Intel and AMD online sync test
+
+- Both players should select this test runtime and turn off the game update. Match synchronization still needs a two-PC test.
 ## 0.4.19 — Less input lag, look for a match in F3, every stat on the live rink
 
 - **F3 panel: look for a match and chat with anyone.** The CrossCreaseNet friends panel is updated to 0.2.0: "Look for a match" posts that you want an Online Versus game, everyone's panel lists the posts with a Play button, and the poster gets Accept/Decline; you can also message players who are not your friends, with a setting to turn that off (on by default). Also fixes the game closing when "Make a sign-in code" or "Disconnect Discord" was clicked in the account page (panel f758d34). Checked on 1.00 with two clients against a local server and test ID service: chat both ways, the setting and the sign-in code without a crash, a post and Play arriving as Accept/Decline.

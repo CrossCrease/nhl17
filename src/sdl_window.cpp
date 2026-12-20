@@ -17,6 +17,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include "core/desync.h"
 #include <shellapi.h>
 #include <shobjidl.h>
 #include <propkey.h>
@@ -331,6 +332,33 @@ void WindowSDL::WaitEvent() {
         return;
     }
 
+#ifdef _WIN32
+    if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_F8 && !event.key.repeat) {
+        const char* session = std::getenv("CROSSCREASE_DESYNC_SESSION");
+        if (session && CrossCrease::Desync::base.load() && std::strlen(session) == 32 &&
+            std::strspn(session, "0123456789abcdef") == 32 && !CrossCrease::Desync::armed.load()) {
+            const auto handle = OpenEventA(EVENT_MODIFY_STATE, FALSE, session);
+            if (!handle) {
+                return;
+            }
+            const auto notified = SetEvent(handle);
+            CloseHandle(handle);
+            if (!notified) {
+                return;
+            }
+
+            const auto& game = Common::ElfInfo::Instance();
+            LOG_WARNING(Core, "CCD1 BEGIN {} {} {}", session, game.GameSerial(), game.AppVer());
+            CrossCrease::Desync::armed.store(true);
+            Core::SetHeadingCapture(false);
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "CrossCrease NHL 17",
+                "Faceoff diagnostics enabled for this session. Play a match, then close NHL 17. "
+                "You can save a local CPU and match report after the game closes. "
+                "Nothing in this report is uploaded automatically.", window);
+            return;
+        }
+    }
+#endif
     if (Libraries::Mouse::PushSDLEvent(event) || Libraries::Keyboard::PushSDLEvent(event)) {
         return;
     }

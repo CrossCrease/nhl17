@@ -29,6 +29,14 @@ Check F3. If the card still says **4/4 ready**, everyone can press **Back**,
 open **Solo Quick Match** again and choose compatible positions. You can
 keep the same invite.
 
+### Faceoff diagnostics on Windows (0.4.21)
+
+For NHL 17 CUSA04326 01.00, install the same update through the CrossCrease launcher on both PCs. Press **F8 once at the main menu** on each PC and acknowledge the confirmation. Start one Online Versus match. If the opening faceoff repeats, allow two drops in that match. Otherwise play through the first stoppage. Close NHL 17 normally. Choose **Yes** to run the CPU test and save a local JSON file. Keep the two files from that same match together. No automatic upload occurs.
+
+Recording may slow the opening faceoff. It ends with the session. A CPU-only or partial report cannot establish that the game stayed in sync. See [the comparison guide](documents/faceoff-diagnostics.md) for what the report measures and how to interpret it.
+
+For a controlled test, use matching rosters, the base game and 60 fps on both PCs. NHL 17 1.00 on Windows uses division and square root for decoded packed AVX reciprocal estimates. Mixed-hardware results are still being tested.
+
 CrossCrease NHL 17 is the runtime that lets you play **NHL 17 (PlayStation 4)** on Windows as part of [CrossCrease](https://github.com/CrossCrease). It is a fork of the [shadPS4](https://github.com/shadps4-emu/shadPS4) emulator with compatibility, performance and online work for NHL 17, plus the scripts that start the game the supported way.
 
 This is **not** an official shadPS4 release. Please report problems with this build to CrossCrease, not to the shadPS4 project. The original shadPS4 README is kept in [README.shadPS4.md](README.shadPS4.md).

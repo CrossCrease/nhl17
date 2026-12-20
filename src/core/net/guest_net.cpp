@@ -12,6 +12,7 @@
 #include <variant>
 #include <vector>
 
+#include "core/desync.h"
 #include "core/net/guest_net.h"
 #include "core/net/p2p_transport.h"
 
@@ -799,6 +800,9 @@ NetResult SocketSendTo(s32 id, const void* buf, size_t len, int host_flags, bool
             return NetResult::Fail(Error::Acces);
         }
         const auto io = Host::SendTo(s->native, buf, len, host_flags, addr, addr_len);
+        if (s->type == SOCK_DGRAM && io.error == Error::Ok && CrossCrease::Desync::armed.load()) {
+            CrossCrease::Desync::Datagram('s', buf, io.value);
+        }
         if (io.error == Error::WouldBlock || io.error == Error::NoBufs) {
             return NetResult::Ok(static_cast<s64>(len));
         }
@@ -836,6 +840,10 @@ NetResult SocketRecvFrom(s32 id, void* buf, size_t len, int host_flags, bool don
             const auto io =
                 Host::RecvFrom(s->native, bytes + got, len - got, host_flags,
                                got == 0 ? addr : nullptr, got == 0 ? addr_len : nullptr);
+            if (s->type == SOCK_DGRAM && io.error == Error::Ok && !(host_flags & MSG_PEEK) &&
+                CrossCrease::Desync::armed.load()) {
+                CrossCrease::Desync::Datagram('r', bytes + got, io.value);
+            }
             return NetResult{io.value, io.error};
         });
     });
@@ -1266,6 +1274,9 @@ NetResult P2PSocketSendTo(s32 id, const void* buf, size_t len, bool dontwait,
                                 ? s->p2p_stream->Send(rest)
                                 : s->p2p_dgram->SendTo(rest, peer, peer_vport,
                                                        {protection.crypto, protection.signature});
+            if (!s->p2p_stream && io.error == Error::Ok && CrossCrease::Desync::armed.load()) {
+                CrossCrease::Desync::Datagram('s', rest.data(), io.bytes);
+            }
             return io.error == Error::Ok ? NetResult::Ok(static_cast<s64>(io.bytes))
                                          : NetResult::Fail(io.error);
         });
@@ -1292,6 +1303,9 @@ NetResult P2PSocketRecvFrom(s32 id, void* buf, size_t len, bool peek, bool dontw
                 }
             } else {
                 io = s->p2p_dgram->RecvFrom(out, peek, from, from_vport);
+                if (!peek && io.error == Error::Ok && CrossCrease::Desync::armed.load()) {
+                    CrossCrease::Desync::Datagram('r', out.data(), std::min(out.size(), io.bytes));
+                }
             }
             return io.error == Error::Ok ? NetResult::Ok(static_cast<s64>(io.bytes))
                                          : NetResult::Fail(io.error);
