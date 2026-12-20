@@ -151,7 +151,7 @@ private:
     };
 
     void Flip(const Request& req);
-    void PresentReadyFrames(PresentTiming timing);
+    std::chrono::steady_clock::time_point PresentReadyFrames(PresentTiming timing);
     std::chrono::nanoseconds PacedPresentOffset() const;
     void DrawBlankFrame(); // Video port out not open
     void DrawLastFrame();  // Used when there is no flip request

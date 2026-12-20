@@ -17,6 +17,7 @@
 #include "core/platform.h"
 #include "video_core/amdgpu/liverpool.h"
 #include "video_core/amdgpu/pm4_cmds.h"
+#include "video_core/command_profile.h"
 #include "video_core/renderdoc.h"
 #include "video_core/renderer_vulkan/vk_rasterizer.h"
 
@@ -162,7 +163,37 @@ void Liverpool::Process(std::stop_token stoken) {
             }
             {
                 PERFORMANCE_SCOPE("GpuCommandSlice");
-                task.resume();
+                if (!Common::PerformanceScope::Enabled()) {
+                    task.resume();
+                } else {
+                    auto& p = VideoCore::CommandProfile::Current();
+                    p = {};
+                    const auto start = std::chrono::steady_clock::now();
+                    task.resume();
+                    const auto end = std::chrono::steady_clock::now();
+                    const auto ms = [](auto d) {
+                        return std::chrono::duration<double, std::milli>(d).count();
+                    };
+                    if (end - start >= std::chrono::milliseconds(4)) {
+                        LOG_INFO(Render_Vulkan,
+                                 "Command slice: queue={} duration_ms={:.3f} at_ms={:.3f} "
+                                 "draws={} draw_ms={:.3f} dispatches={} dispatch_ms={:.3f} "
+                                 "shaders={} shader_ms={:.3f} pipelines={} pipeline_ms={:.3f} "
+                                 "syncs={} sync_ms={:.3f} waits={} wait_ms={:.3f} "
+                                 "submits={} submit_ms={:.3f} images={} image_ms={:.3f} "
+                                 "staged_bytes={} stage_ms={:.3f} tile_pipelines={} tile_ms={:.3f} "
+                                 "allocations={} alloc_ms={:.3f} lookups={} lookup_ms={:.3f} "
+                                 "tracks={} track_ms={:.3f} protects={} protect_ms={:.3f}",
+                                 curr_qid, ms(end - start), ms(end.time_since_epoch()),
+                                 p.draws.calls, p.draws.ms, p.dispatches.calls, p.dispatches.ms,
+                                 p.shaders.calls, p.shaders.ms, p.pipelines.calls, p.pipelines.ms,
+                                 p.recording.calls, p.recording.ms, p.waits.calls, p.waits.ms,
+                                 p.submits.calls, p.submits.ms, p.images.calls, p.images.ms,
+                                 p.staged_bytes, p.staging.ms, p.tiling.calls, p.tiling.ms,
+                                 p.allocation.calls, p.allocation.ms, p.lookup.calls, p.lookup.ms,
+                                 p.tracking.calls, p.tracking.ms, p.protection.calls, p.protection.ms);
+                    }
+                }
             }
 
             if (task.done()) {

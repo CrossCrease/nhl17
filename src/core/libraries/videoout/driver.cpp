@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2025-2026 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "core/desync.h"
 #include <algorithm>
 #include <cstdlib>
 #include <limits>
@@ -8,6 +9,7 @@
 #include "common/debug.h"
 #include "common/input_latency.h"
 #include "common/thread.h"
+#include "core/crosscrease_live.h"
 #include "core/debug_state.h"
 #include "core/emulator_settings.h"
 #include "core/libraries/kernel/time.h"
@@ -252,6 +254,9 @@ void VideoOutDriver::Flip(const Request& req) {
     // Update flip status.
     auto* port = req.port;
     port->CompleteFlip(req.index);
+    if (CrossCrease::Desync::armed.load(std::memory_order_relaxed)) {
+        CrossCrease::Desync::Frame();
+    }
 
     {
         std::unique_lock lock{port->port_mutex};
@@ -413,7 +418,7 @@ std::chrono::nanoseconds VideoOutDriver::PacedPresentOffset() const {
 // Presents flipped frames before the vblank that completes their flip (Ready and Paced timing).
 // The present thread is the only consumer of `requests`, so a request stays in place while it is
 // presented outside the lock.
-void VideoOutDriver::PresentReadyFrames(PresentTiming timing) {
+std::chrono::steady_clock::time_point VideoOutDriver::PresentReadyFrames(PresentTiming timing) {
     while (true) {
         Request* request = nullptr;
         {
@@ -426,13 +431,13 @@ void VideoOutDriver::PresentReadyFrames(PresentTiming timing) {
             }
         }
         if (request == nullptr) {
-            return;
+            return {};
         }
         if (timing == PresentTiming::Paced) {
             const auto now = std::chrono::steady_clock::now();
             if (request->drawn_time == std::chrono::steady_clock::time_point{}) {
                 if (!presenter->IsFrameDrawn(request->frame)) {
-                    return;
+                    return {};
                 }
                 request->drawn_time = now;
                 if (request->drawn_time >= last_vblank) {
@@ -442,8 +447,11 @@ void VideoOutDriver::PresentReadyFrames(PresentTiming timing) {
                     handover_offsets.Add(request->ready_time - last_vblank);
                 }
             }
-            if (request->drawn_time >= last_vblank && now < last_vblank + PacedPresentOffset()) {
-                return;
+            if (request->drawn_time >= last_vblank) {
+                const auto target = last_vblank + PacedPresentOffset();
+                if (now < target) {
+                    return target;
+                }
             }
         }
         presenter->SetHDR(request->port->is_hdr);
@@ -460,9 +468,11 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
     Common::SetCurrentThreadName("shadPS4:PresentThread");
     Common::SetCurrentThreadRealtime(vblank_period);
 
-    const bool high_refresh = EmulatorSettings.GetVblankFrequency() == 120;
-    int flip_rate = 0;
     Common::AccurateTimer timer{vblank_period};
+    const bool high_refresh = EmulatorSettings.GetVblankFrequency() == 120;
+    const bool match60 = EmulatorSettings.GetVblankFrequency() == 60;
+    int requested_rate = 0;
+    int effective_rate = 0;
     const char* frame_stats_env = std::getenv("SHADPS4_LOG_FRAME_STATS");
     const bool log_frame_stats = frame_stats_env && std::string_view{frame_stats_env} == "1";
     auto last_flip = std::chrono::steady_clock::time_point{};
@@ -471,6 +481,11 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
     double longest_ms = 0.0;
     u32 sample_frames = 0;
     u32 sample_empty_slots = 0;
+    u32 sample_timer_waits = 0;
+    u32 sample_long_paced_waits = 0;
+    u32 sample_paced_wakes = 0;
+    u32 sample_recovered_flips = 0;
+    std::chrono::nanoseconds sample_paced_lateness{};
     u32 sample_late_frames = 0;
     double worst_wakeup_ms = 0.0;
     double worst_present_ms = 0.0;
@@ -507,7 +522,7 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
                 longest_ms = std::max(longest_ms, frame_ms);
                 ++sample_frames;
                 const double target_ms = std::chrono::duration<double, std::milli>(
-                                             vblank_period * (flip_rate + 1))
+                                             vblank_period * (effective_rate + 1))
                                              .count();
                 sample_late_frames += frame_ms > target_ms * 1.5;
                 if (sample_ms >= 1000.0) {
@@ -524,20 +539,30 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
                         "min_ms={:.3f} max_ms={:.3f} at_ms={:.3f} flip_rate={} "
                         "late_frames={} empty_slots={} wakeup_max_ms={:.3f} "
                         "present_max_ms={:.3f} recording_syncs={} recorded_commands={} "
-                        "direct_recordings={}",
+                        "direct_recordings={} timer_waits={} long_paced_waits={} "
+                        "paced_wakes={} paced_late_us={} requested_rate={} recovered_flips={}",
                         sample_frames, sample_ms, sample_frames * 1000.0 / sample_ms,
                         shortest_ms, longest_ms,
                         std::chrono::duration<double, std::milli>(now.time_since_epoch())
                             .count(),
-                        flip_rate, sample_late_frames, sample_empty_slots,
+                        effective_rate, sample_late_frames, sample_empty_slots,
                         worst_wakeup_ms, worst_present_ms, recording_syncs,
-                        recorded_commands, direct_recordings);
+                        recorded_commands, direct_recordings, sample_timer_waits,
+                        sample_long_paced_waits, sample_paced_wakes,
+                        std::chrono::duration_cast<std::chrono::microseconds>(sample_paced_lateness)
+                            .count(),
+                        requested_rate, sample_recovered_flips);
                     sample_ms = 0.0;
                     shortest_ms = std::numeric_limits<double>::max();
                     longest_ms = 0.0;
                     sample_frames = 0;
                     sample_late_frames = 0;
                     sample_empty_slots = 0;
+                    sample_timer_waits = 0;
+                    sample_long_paced_waits = 0;
+                    sample_paced_wakes = 0;
+                    sample_recovered_flips = 0;
+                    sample_paced_lateness = {};
                     worst_wakeup_ms = 0.0;
                     worst_present_ms = 0.0;
                 }
@@ -553,23 +578,47 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
     const auto wait_for_vblank = [&](std::chrono::nanoseconds wait) {
         const auto deadline = std::chrono::steady_clock::now() + wait;
         while (true) {
+            std::chrono::steady_clock::time_point target{};
             if (!DebugState.IsGuestThreadsPaused()) {
-                if (missed_slot && flip_rate == 0) {
+                // Leave room before the next cinematic flip to avoid back-to-back completions.
+                if (missed_slot && !recover && !high_refresh &&
+                    (std::chrono::steady_clock::now() >= deadline - vblank_period * 2 / 3 ||
+                     main_port.flip_rate.load() != 1 || !CrossCreaseLive::MatchPresentationActive())) {
+                    missed_slot = false;
+                }
+                if (missed_slot && effective_rate == 0) {
                     if (const auto request = receive_request()) {
                         missed_slot = false;
+                        if (log_frame_stats) {
+                            ++sample_recovered_flips;
+                        }
                         complete_flip(request);
                     }
                 } else {
-                    PresentReadyFrames(timing);
+                    target = PresentReadyFrames(timing);
                 }
             }
-            const auto left = deadline - std::chrono::steady_clock::now();
-            if (left <= std::chrono::nanoseconds::zero()) {
+            const auto now = std::chrono::steady_clock::now();
+            if (now >= deadline) {
                 return;
             }
-            Common::AccurateSleep(
-                std::min<std::chrono::nanoseconds>(left, std::chrono::microseconds(500)), nullptr,
-                false);
+            // Once drawn, the queue head cannot change until this thread presents it.
+            constexpr auto poll = std::chrono::microseconds(500);
+            const auto wake = std::min(deadline, target == decltype(target){} ? now + poll : target);
+            if (wake > now) {
+                if (log_frame_stats) {
+                    ++sample_timer_waits;
+                    sample_long_paced_waits += wake - now > poll;
+                }
+                Common::AccurateSleep(wake - now, nullptr, false);
+                if (log_frame_stats && target > now && target < deadline) {
+                    const auto resumed = std::chrono::steady_clock::now();
+                    if (resumed >= target) {
+                        ++sample_paced_wakes;
+                        sample_paced_lateness += resumed - target;
+                    }
+                }
+            }
         }
     };
 
@@ -608,14 +657,22 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
             continue;
         }
 
-        const int requested_rate = main_port.flip_rate.load();
-        flip_rate = high_refresh && requested_rate == 1 ? 0 : requested_rate;
+        // Check if it's time to take a request.
         auto& vblank_status = main_port.vblank_status;
-        if (vblank_status.count % (flip_rate + 1) == 0) {
+        requested_rate = main_port.flip_rate.load();
+        const int rate = requested_rate == 1 &&
+                                 (high_refresh || (match60 && CrossCreaseLive::MatchPresentationActive()))
+                             ? 0
+                             : requested_rate;
+        if (effective_rate != rate) {
+            effective_rate = rate;
+            LOG_INFO(Lib_VideoOut, "Effective rate={} requested={}", rate, requested_rate);
+        }
+        if (vblank_status.count % (effective_rate + 1) == 0) {
             const auto request = receive_request();
             if (!request) {
-                missed_slot = main_port.is_open && flip_rate == 0 &&
-                              (recover || (high_refresh && requested_rate == 1));
+                missed_slot = main_port.is_open && effective_rate == 0 &&
+                              (recover || requested_rate == 1);
                 if (log_frame_stats && last_flip != std::chrono::steady_clock::time_point{}) {
                     ++sample_empty_slots;
                 }
