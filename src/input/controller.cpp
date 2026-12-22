@@ -265,7 +265,7 @@ void GameController::PushStateLocked(u64 timestamp) {
     m_state.touch_time_since_held_down =
         m_touch_down_timestamp == 0 ? 0 : timestamp - m_touch_down_timestamp;
 
-    // A real stick sends a change per axis on every report (and triggers two), far more than
+    // A real stick sends a change per axis on every report, often more than
     // the game takes: NHL 17/20 read at most 16 states 30 times a second. Queuing every change
     // kept the 64-state queue full, and as the game reads the oldest states first, it saw the
     // stick up to ~64 changes late. Queue at most one state per pad report period instead; a
