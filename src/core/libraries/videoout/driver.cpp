@@ -580,10 +580,11 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
         while (true) {
             std::chrono::steady_clock::time_point target{};
             if (!DebugState.IsGuestThreadsPaused()) {
-                // Leave room before the next cinematic flip to avoid back-to-back completions.
-                if (missed_slot && !recover && !high_refresh &&
+                // Leave two thirds of a refresh before the next scheduled flip.
+                if (missed_slot &&
                     (std::chrono::steady_clock::now() >= deadline - vblank_period * 2 / 3 ||
-                     main_port.flip_rate.load() != 1 || !CrossCreaseLive::MatchPresentationActive())) {
+                     (!recover && main_port.flip_rate.load() != 1) ||
+                     (!high_refresh && !CrossCreaseLive::MatchPresentationActive()))) {
                     missed_slot = false;
                 }
                 if (missed_slot && effective_rate == 0) {
