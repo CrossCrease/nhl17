@@ -469,6 +469,7 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
     Common::SetCurrentThreadRealtime(vblank_period);
 
     Common::AccurateTimer timer{vblank_period};
+    const bool high_refresh = EmulatorSettings.GetVblankFrequency() == 120;
     const bool match60 = EmulatorSettings.GetVblankFrequency() == 60;
     int requested_rate = 0;
     int effective_rate = 0;
@@ -579,10 +580,11 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
         while (true) {
             std::chrono::steady_clock::time_point target{};
             if (!DebugState.IsGuestThreadsPaused()) {
-                // Leave room before the next cinematic flip to avoid back-to-back completions.
-                if (missed_slot && !recover &&
+                // Leave two thirds of a refresh before the next scheduled flip.
+                if (missed_slot &&
                     (std::chrono::steady_clock::now() >= deadline - vblank_period * 2 / 3 ||
-                     main_port.flip_rate.load() != 1 || !CrossCreaseLive::MatchPresentationActive())) {
+                     (!recover && main_port.flip_rate.load() != 1) ||
+                     (!high_refresh && !CrossCreaseLive::MatchPresentationActive()))) {
                     missed_slot = false;
                 }
                 if (missed_slot && effective_rate == 0) {
@@ -623,7 +625,7 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
 
     while (!token.stop_requested()) {
         timing = GetPresentTiming();
-        if (timing == PresentTiming::Vblank) {
+        if (timing == PresentTiming::Vblank && !missed_slot) {
             timer.Start();
         } else {
             timer.Start(wait_for_vblank);
@@ -659,7 +661,8 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
         // Check if it's time to take a request.
         auto& vblank_status = main_port.vblank_status;
         requested_rate = main_port.flip_rate.load();
-        const int rate = match60 && requested_rate == 1 && CrossCreaseLive::MatchPresentationActive()
+        const int rate = requested_rate == 1 &&
+                                 (high_refresh || (match60 && CrossCreaseLive::MatchPresentationActive()))
                              ? 0
                              : requested_rate;
         if (effective_rate != rate) {

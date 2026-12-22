@@ -16,6 +16,10 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
   `$XDG_RUNTIME_DIR/shadps4-pad-<pid>.sock` (owner only), with the same commands as the Windows
   named pipe, so test automation can press buttons without window focus. Windows is unchanged.
 
+- Both 120 fps modes target full refresh in menus and real-time cutscenes. Limit late-frame recovery to the first third of a refresh to reduce closely spaced frames.
+- Reuse texture view information for unchanged image descriptors.
+- Correct the online frame rate guidance after testing 60 and 120 Hz clients together on 1.00.
+
 - Prevent light L2 and R2 movements from briefly registering a press below the trigger threshold. Reduce temporary allocations when processing controller bindings.
 
 ## 0.4.21 — Smoother match scenes, faster texture loading and F8 faceoff reports

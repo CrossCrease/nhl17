@@ -19,7 +19,7 @@ param(
     # Render resolution: 900p is the game's own (1600x900 scaled to 1080p); 720p, 1080p and 1440p patch
     # it (720p for slower graphics cards).
     [ValidateSet('720p', '900p', '1080p', '1440p')][string]$Resolution = '900p',
-    # Emulated display refresh. 120 lets offline gameplay run at 120 fps; online matches stay near 60.
+    # Emulated display refresh. 120 targets up to 120 displayed frames per second.
     [ValidateSet('default', 'off', 'fsr', 'sharp')][string]$Scaling = 'default',
     [ValidateSet('paced', 'ready')][string]$Presentation,
     [switch]$RecoverLateFlips,
