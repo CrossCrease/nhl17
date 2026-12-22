@@ -29,22 +29,10 @@ void State::OnAxis(Axis axis, int value, u64 timestamp, bool smooth) {
     axis_smoothing_start_values[index] = axes[index];
     axis_smoothing_end_values[index] = value;
     axis_smoothing_flags[index] = smooth;
-    const auto toggle = [&](const auto button) {
-        if (value > 0) {
-            buttonsState |= button;
-        } else {
-            buttonsState &= ~button;
-        }
-    };
-    switch (axis) {
-    case Axis::TriggerLeft:
-        toggle(OrbisPadButtonDataOffset::L2);
-        break;
-    case Axis::TriggerRight:
-        toggle(OrbisPadButtonDataOffset::R2);
-        break;
-    default:
-        break;
+    if (axis == Axis::TriggerLeft || axis == Axis::TriggerRight) {
+        const auto button = axis == Axis::TriggerLeft ? OrbisPadButtonDataOffset::L2
+                                                      : OrbisPadButtonDataOffset::R2;
+        OnButton(button, value > GetAxis(0, 0x7f, 0x20));
     }
 }
 
