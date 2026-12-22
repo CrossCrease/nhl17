@@ -3,6 +3,7 @@
 
 #include "input_handler.h"
 
+#include <array>
 #include <fstream>
 #include <iostream>
 #include <list>
@@ -11,6 +12,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <typeinfo>
 #include <unordered_map>
 #include <vector>
@@ -882,12 +884,10 @@ void ControllerOutput::FinalizeUpdate(u8 gamepad_index) {
         case Axis::TriggerLeft:
             ApplyDeadzone(new_param, lefttrigger_deadzone[gamepad_index]);
             controller->Axis(c_axis, GetAxis(0x0, 0x7f, *new_param), smooth);
-            controller->Button(OrbisPadButtonDataOffset::L2, *new_param > 0x20);
             return;
         case Axis::TriggerRight:
             ApplyDeadzone(new_param, righttrigger_deadzone[gamepad_index]);
             controller->Axis(c_axis, GetAxis(0x0, 0x7f, *new_param), smooth);
-            controller->Button(OrbisPadButtonDataOffset::R2, *new_param > 0x20);
             return;
         default:
             break;
@@ -966,37 +966,20 @@ InputEvent BindingConnection::ProcessBinding() {
         event.input = toggle;
     }
 
-    // Extract keys from InputBinding and ignore unused or toggled keys
-    std::list<InputID> input_keys = {binding.keys[0], binding.keys[1], binding.keys[2]};
-    input_keys.remove(InputID());
-    for (auto key = input_keys.begin(); key != input_keys.end();) {
-        if (std::find(toggled_keys.begin(), toggled_keys.end(), *key) != toggled_keys.end()) {
-            key = input_keys.erase(key); // Use the returned iterator
-        } else {
-            ++key; // Increment only if no erase happened
-        }
-    }
-    if (input_keys.empty()) {
-        LOG_DEBUG(Input, "No actual inputs to check, returning true");
-        event.active = true;
-        return event;
-    }
-
-    // Iterator for pressed_keys, starting from the beginning
     auto pressed_it = pressed_keys.begin();
-
-    // Store pointers to flags in pressed_keys that need to be set if all keys are active
-    std::list<bool*> flags_to_set;
-
-    // Check if all keys in input_keys are active
-    for (InputID key : input_keys) {
+    std::array<bool*, std::extent_v<decltype(binding.keys)>> flags_to_set{};
+    size_t flag_count = 0;
+    for (const InputID& key : binding.keys) {
+        if (!key.IsValid() || std::ranges::find(toggled_keys, key) != toggled_keys.end()) {
+            continue;
+        }
         bool key_found = false;
 
         while (pressed_it != pressed_keys.end()) {
             if (pressed_it->first.input == key && (pressed_it->second == false)) {
                 key_found = true;
                 if (output->positive_axis) {
-                    flags_to_set.push_back(&pressed_it->second);
+                    flags_to_set[flag_count++] = &pressed_it->second;
                 }
                 if (pressed_it->first.input.type == InputType::Axis) {
                     event.axis_value = pressed_it->first.axis_value;
@@ -1012,8 +995,8 @@ InputEvent BindingConnection::ProcessBinding() {
         }
     }
 
-    for (bool* flag : flags_to_set) {
-        *flag = true;
+    for (size_t i = 0; i < flag_count; ++i) {
+        *flags_to_set[i] = true;
     }
     if (binding.keys[0].type != InputType::Axis) { // the axes spam inputs, making this unreadable
         LOG_DEBUG(Input, "Input found: {}", binding.ToString());
