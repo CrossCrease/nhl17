@@ -166,3 +166,6 @@
 	path = externals/imgui
 	url = https://github.com/shadexternals/imgui.git
 	branch = docking
+[submodule "externals/friends-panel"]
+	path = externals/friends-panel
+	url = https://github.com/CrossCrease/CrossCreaseNet.git

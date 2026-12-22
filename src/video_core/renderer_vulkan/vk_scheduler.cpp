@@ -3,7 +3,7 @@
 
 #include "common/assert.h"
 #include "common/debug.h"
-#include "common/performance_scope.h"
+#include "video_core/command_profile.h"
 #include "common/thread.h"
 #include "imgui/renderer/texture_manager.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
@@ -66,7 +66,7 @@ void Scheduler::SyncRecording() {
     if (completed_chunks.load(std::memory_order_acquire) >= target) {
         return;
     }
-    PERFORMANCE_SCOPE("SyncRecording");
+    COMMAND_SCOPE("SyncRecording", recording);
     sync_count.store(sync_count.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
     // The recording thread is usually only a few commands behind: spin briefly first.
     for (u32 i = 0; i < 4096; ++i) {
@@ -211,7 +211,7 @@ void Scheduler::Finish() {
 }
 
 void Scheduler::Wait(u64 tick) {
-    PERFORMANCE_SCOPE("SchedulerWait");
+    COMMAND_SCOPE("SchedulerWait", waits);
     if (tick >= work_semaphore.CurrentTick()) {
         // Make sure we are not waiting for the current tick without signalling
         SubmitInfo info{};
@@ -315,13 +315,15 @@ void Scheduler::SubmitThreaded(SubmitInfo& info) {
     // Anything recorded directly is already in the command buffer and the recording thread is
     // idle, so the submission can always go through the queue.
     direct_mode = false;
-    Record([this, info, upload](vk::CommandBuffer) { RecorderSubmit(info, upload); });
+    Record([this, info, upload, signal_value](vk::CommandBuffer) {
+        RecorderSubmit(info, upload, signal_value);
+    });
     DispatchChunk();
 
     PopPendingOperations();
 }
 
-void Scheduler::RecorderSubmit(SubmitInfo info, vk::CommandBuffer upload) {
+void Scheduler::RecorderSubmit(SubmitInfo info, vk::CommandBuffer upload, u64 signal_value) {
     Check(recorder_primary.end());
     std::array<vk::CommandBuffer, 2> cmd_buffers;
     u32 num_cmd_buffers = 0;
@@ -352,8 +354,13 @@ void Scheduler::RecorderSubmit(SubmitInfo info, vk::CommandBuffer upload) {
     {
         std::scoped_lock lk{submit_mutex};
         const auto submit_result = instance.GetGraphicsQueue().submit(submit_info, info.fence);
+        if (submit_result == vk::Result::eErrorDeviceLost) {
+            instance.LogDeviceLost("queue submit");
+        }
         ASSERT_MSG(submit_result != vk::Result::eErrorDeviceLost, "Device lost during submit");
     }
+    submitted_tick.store(signal_value, std::memory_order_release);
+    submitted_tick.notify_all();
 
     recorder_primary = command_pool.Commit();
     Check(recorder_primary.begin(vk::CommandBufferBeginInfo{
@@ -362,7 +369,7 @@ void Scheduler::RecorderSubmit(SubmitInfo info, vk::CommandBuffer upload) {
 }
 
 void Scheduler::SubmitExecution(SubmitInfo& info) {
-    PERFORMANCE_SCOPE("SubmitExecution");
+    COMMAND_SCOPE("SubmitExecution", submits);
     if (threaded) {
         SubmitThreaded(info);
         return;
@@ -422,6 +429,9 @@ void Scheduler::SubmitExecution(SubmitInfo& info) {
 
     ImGui::Core::TextureManager::Submit();
     auto submit_result = instance.GetGraphicsQueue().submit(submit_info, info.fence);
+    if (submit_result == vk::Result::eErrorDeviceLost) {
+        instance.LogDeviceLost("queue submit");
+    }
     ASSERT_MSG(submit_result != vk::Result::eErrorDeviceLost, "Device lost during submit");
 
     work_semaphore.Refresh();

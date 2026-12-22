@@ -612,5 +612,7 @@ public:
 bool UpdatePressedKeys(InputEvent event);
 
 void ActivateOutputsFromInputs();
+// Lets go of every held key and mouse button (an overlay took the keyboard and mouse).
+void ReleaseKeyboardAndMouse();
 
 } // namespace Input

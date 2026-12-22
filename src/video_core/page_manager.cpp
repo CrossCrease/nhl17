@@ -9,7 +9,7 @@
 #include "common/div_ceil.h"
 #include "common/error.h"
 #include "common/multi_level_page_table.h"
-#include "common/performance_scope.h"
+#include "video_core/command_profile.h"
 #include "common/signal_context.h"
 #include "common/thread.h"
 #include "core/emulator_settings.h"
@@ -429,7 +429,7 @@ struct SignalImpl : public PageManager::Impl {
         auto& impl = memory->GetAddressSpace();
         ASSERT_MSG(perms != Core::MemoryPermission::Write,
                    "Attempted to protect region as write-only which is not a valid permission");
-        PERFORMANCE_SCOPE("ProtectMemory");
+        COMMAND_SCOPE("ProtectMemory", protection);
         impl.Protect(address, size, perms);
     }
 

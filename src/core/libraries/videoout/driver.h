@@ -8,15 +8,32 @@
 #include "common/polyfill_thread.h"
 #include "core/libraries/videoout/video_out.h"
 
+#include <array>
+#include <atomic>
+#include <chrono>
 #include <condition_variable>
+#include <deque>
 #include <mutex>
-#include <queue>
+#include <string_view>
 
 namespace Vulkan {
 struct Frame;
 }
 
 namespace Libraries::VideoOut {
+
+/// When a flipped frame is presented on the host. The game always sees the flip complete at the
+/// emulated vblank; only the host present moves.
+enum class PresentTiming {
+    Vblank, ///< At the emulated vblank that completes the flip.
+    Ready,  ///< As soon as the GPU thread has prepared the frame.
+    Paced,  ///< At a steady point after the vblank, just after most frames are ready.
+};
+
+void SetPresentTiming(PresentTiming timing);
+PresentTiming GetPresentTiming();
+std::string_view PresentTimingName(PresentTiming timing);
+bool ParsePresentTiming(std::string_view name, PresentTiming& timing);
 
 struct VideoOutPort {
     SceVideoOutResolutionStatus resolution;
@@ -32,7 +49,7 @@ struct VideoOutPort {
     std::mutex port_mutex;
     std::condition_variable vo_cv;
     std::condition_variable vblank_cv;
-    int flip_rate = 0;
+    std::atomic<int> flip_rate{0};
     int prev_index = -1;
     std::array<u32, MaxDisplayBuffers> pending_flips{};
     bool is_open = false;
@@ -122,6 +139,11 @@ private:
         s64 flip_arg;
         s32 index;
         bool eop;
+        u64 latency_serial;
+        bool presented;
+        std::chrono::steady_clock::time_point ready_time;
+        // When the present thread first saw the host GPU finished drawing the frame.
+        std::chrono::steady_clock::time_point drawn_time{};
 
         operator bool() const noexcept {
             return frame != nullptr;
@@ -129,6 +151,8 @@ private:
     };
 
     void Flip(const Request& req);
+    std::chrono::steady_clock::time_point PresentReadyFrames(PresentTiming timing);
+    std::chrono::nanoseconds PacedPresentOffset() const;
     void DrawBlankFrame(); // Video port out not open
     void DrawLastFrame();  // Used when there is no flip request
     void SubmitFlipInternal(VideoOutPort* port, s32 index, s64 flip_arg, bool is_eop = false);
@@ -137,7 +161,23 @@ private:
     std::mutex mutex;
     VideoOutPort main_port{};
     std::jthread present_thread;
-    std::queue<Request> requests;
+    std::deque<Request> requests;
+    std::chrono::steady_clock::time_point last_vblank{};
+    // The last 120 offsets after the vblank of some per-frame event.
+    struct OffsetWindow {
+        std::array<std::chrono::nanoseconds, 120> values{};
+        size_t count = 0;
+        size_t next = 0;
+
+        void Add(std::chrono::nanoseconds value) {
+            values[next] = value;
+            next = (next + 1) % values.size();
+            count = std::min(count + 1, values.size());
+        }
+        std::chrono::nanoseconds Percentile(size_t percent) const;
+    };
+    OffsetWindow drawn_offsets;   // host GPU finished drawing the frame
+    OffsetWindow handover_offsets; // guest handed the frame over (EOP)
 };
 
 } // namespace Libraries::VideoOut

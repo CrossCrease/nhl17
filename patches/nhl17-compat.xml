@@ -1,6 +1,7 @@
 <?xml version="1.0"?>
 <!--
-  CrossCrease compatibility patch for NHL 17 update 1.08 (eboot.bin, verified against CUSA04326).
+  CrossCrease compatibility patches for NHL 17 (eboot.bin, verified against CUSA04326). Each Metadata
+  block names the game version (AppVer) it applies to; the runtime applies only the matching ones.
   Addresses use the shadPS4 convention (ELF virtual address + 0x400000).
 
   Invite login fix: accepting a game invitation from the main menu could stay on "Connecting".
@@ -45,6 +46,29 @@
       <Line Type="chunkzip_text" File="databigs/boot.big" Offset="0x012dca00" Find="-- this means that any profile with 100+ games played will display a full progress bar" Replace="--------------------------------------------------------------------------------------"/>
       <Line Type="chunkzip_text" File="databigs/boot.big" Offset="0x012d6890" Find="function (errorCode, errorSummary) return true end)" Replace="function(e,s)  callback(nil,false) return true end)"/>
       <Line Type="chunkzip_text" File="databigs/boot.big" Offset="0x012d6890" Find="--In case this call fails (As disconnected or logged out) turn off the datawatch" Replace="--------------------------------------------------------------------------------"/>
+    </PatchList>
+  </Metadata>
+  <!--
+    Shot crash guard (report #7): while a shot is taken, a job looks up a player slot twice. It
+    checks the first lookup for -1 ("no player") but not the second (virtual call +0x138), and
+    then reads entry -1 of a pointer table (in the function at vaddr 0x270e130 on 1.00), which is
+    null: an access violation in "General Job" threads. The patch moves the two instructions
+    after the second lookup into a cave, adds the same -1 check, and takes the game's own
+    "no player" path (the one the first check uses) when it fails.
+    1.00: call site vaddr 0x2763682, no-player path 0x27639b7, cave in the unused 77-byte nhltest
+    function at vaddr 0x11bb2e0. 1.08: call site 0x27cecd2, no-player path 0x27cf007, cave in the
+    free bytes after the invite fix's code (vaddr 0x12170c8, inside the same unused harness function).
+  -->
+  <Metadata Title="NHL 17" Name="CrossCrease shot crash guard (1.00)" Author="CrossCrease" PatchVer="1.0" AppVer="01.00" AppElf="eboot.bin" isEnabled="true">
+    <PatchList>
+      <Line Type="bytes" Address="0x015bb2e0" Value="4c8b3b4189c683f8ff0f84c8865a01e994835a01"/>
+      <Line Type="bytes" Address="0x02b63682" Value="e9597ca5fe90"/>
+    </PatchList>
+  </Metadata>
+  <Metadata Title="NHL 17" Name="CrossCrease shot crash guard (1.08)" Author="CrossCrease" PatchVer="1.0" AppVer="01.08" AppElf="eboot.bin" isEnabled="true">
+    <PatchList>
+      <Line Type="bytes" Address="0x016170c8" Value="4c8b3b4189c683f8ff0f84307f5b01e9fc7b5b01"/>
+      <Line Type="bytes" Address="0x02bcecd2" Value="e9f183a4fe90"/>
     </PatchList>
   </Metadata>
 </Patch>

@@ -30,19 +30,18 @@ Semaphore::Semaphore(const Instance& instance_) : instance{instance_} {
 Semaphore::~Semaphore() = default;
 
 void Semaphore::Refresh() {
-    u64 this_tick{};
-    u64 counter{};
-    do {
-        this_tick = gpu_tick.load(std::memory_order_acquire);
-        auto [counter_result, cntr] = instance.GetDevice().getSemaphoreCounterValue(*semaphore);
-        ASSERT_MSG(counter_result == vk::Result::eSuccess,
-                   "Failed to get master semaphore value: {}", vk::to_string(counter_result));
-        counter = cntr;
-        if (counter < this_tick) {
-            return;
-        }
-    } while (!gpu_tick.compare_exchange_weak(this_tick, counter, std::memory_order_release,
-                                             std::memory_order_relaxed));
+    const auto [result, counter] = instance.GetDevice().getSemaphoreCounterValue(*semaphore);
+    ASSERT_MSG(result == vk::Result::eSuccess, "Failed to get master semaphore value: {}",
+               vk::to_string(result));
+    AdvanceGpuTick(counter);
+}
+
+void Semaphore::AdvanceGpuTick(u64 completed) {
+    auto known = KnownGpuTick();
+    while (known < completed &&
+           !gpu_tick.compare_exchange_weak(known, completed, std::memory_order_acq_rel,
+                                           std::memory_order_acquire)) {
+    }
 }
 
 void Semaphore::Wait(u64 tick) {
@@ -66,7 +65,7 @@ void Semaphore::Wait(u64 tick) {
 
     while (instance.GetDevice().waitSemaphores(&wait_info, WAIT_TIMEOUT) != vk::Result::eSuccess) {
     }
-    Refresh();
+    AdvanceGpuTick(tick);
 }
 
 } // namespace Vulkan

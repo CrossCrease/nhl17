@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <limits>
 #include "common/assert.h"
+#include "common/input_latency.h"
 #include "common/logging/log.h"
 #include "core/emulator_settings.h"
 #include "imgui/renderer/imgui_core.h"
@@ -25,9 +26,17 @@ Swapchain::Swapchain(const Instance& instance_, const Frontend::WindowSDL& windo
 
     Create(window.GetWidth(), window.GetHeight());
     ImGui::Core::Initialize(instance, window, image_count, surface_format.format);
+    if (instance.IsPresentWaitSupported()) {
+        present_wait_thread =
+            std::jthread([this](std::stop_token token) { PresentWaitThread(token); });
+    }
 }
 
 Swapchain::~Swapchain() {
+    if (present_wait_thread.joinable()) {
+        present_wait_thread.request_stop();
+        present_wait_thread.join();
+    }
     Destroy();
     instance.GetInstance().destroySurfaceKHR(surface);
 }
@@ -128,7 +137,14 @@ bool Swapchain::AcquireNextImage() {
 }
 
 bool Swapchain::Present() {
+    const u64 present_id = ++next_present_id;
+    const vk::PresentIdKHR present_id_info = {
+        .swapchainCount = 1,
+        .pPresentIds = &present_id,
+    };
+    const bool use_present_id = present_wait_thread.joinable();
     const vk::PresentInfoKHR present_info = {
+        .pNext = use_present_id ? &present_id_info : nullptr,
         .waitSemaphoreCount = 1,
         .pWaitSemaphores = &present_ready[image_index],
         .swapchainCount = 1,
@@ -136,7 +152,19 @@ bool Swapchain::Present() {
         .pImageIndices = &image_index,
     };
 
+    std::unique_lock wait_lock{present_wait_mutex, std::defer_lock};
+    if (use_present_id) {
+        wait_lock.lock();
+    }
     auto result = instance.GetPresentQueue().presentKHR(present_info);
+    last_present_id = 0;
+    if (use_present_id && result == vk::Result::eSuccess) {
+        last_present_id = present_id;
+        pending_present_ids.push_back(present_id);
+    }
+    if (wait_lock.owns_lock()) {
+        wait_lock.unlock();
+    }
     if (result == vk::Result::eErrorOutOfDateKHR || result == vk::Result::eSuboptimalKHR) {
         needs_recreation = true;
     } else {
@@ -253,7 +281,36 @@ void Swapchain::SetSurfaceProperties() {
     }
 }
 
+void Swapchain::PresentWaitThread(std::stop_token token) {
+    const vk::Device device = instance.GetDevice();
+    while (!token.stop_requested()) {
+        u64 shown = 0;
+        {
+            std::scoped_lock lock{present_wait_mutex};
+            if (swapchain && !pending_present_ids.empty()) {
+                const u64 id = pending_present_ids.front();
+                const auto result = device.waitForPresentKHR(swapchain, id, 0);
+                if (result == vk::Result::eSuccess) {
+                    pending_present_ids.pop_front();
+                    shown = id;
+                } else if (result != vk::Result::eTimeout) {
+                    pending_present_ids.clear();
+                }
+            }
+        }
+        if (shown != 0) {
+            Common::InputLatency::OnDisplayed(shown);
+            continue;
+        }
+        std::this_thread::sleep_for(std::chrono::microseconds(250));
+    }
+}
+
 void Swapchain::Destroy() {
+    {
+        std::scoped_lock lock{present_wait_mutex};
+        pending_present_ids.clear();
+    }
     vk::Device device = instance.GetDevice();
     const auto wait_result = device.waitIdle();
     if (wait_result != vk::Result::eSuccess) {

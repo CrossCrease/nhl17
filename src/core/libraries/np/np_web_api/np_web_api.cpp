@@ -8,6 +8,9 @@
 #include "core/libraries/np/np_error.h"
 #include "core/libraries/np/np_manager.h"
 #include "core/libraries/np/np_web_api/np_web_api.h"
+#ifdef ENABLE_DISCORD_RPC
+#include "common/discord_activity.h"
+#endif
 #include "core/libraries/np/np_web_api/np_web_api_internal.h"
 
 #include <fmt/format.h>
@@ -548,6 +551,19 @@ s32 PS4_SYSV_ABI sceNpWebApiSendRequest2(s64 requestId, const void* pData, u64 d
              "called, requestId = {:#x}, "
              "pData = {}, dataSize = {:#x}, pRespInfoOption = {}",
              requestId, fmt::ptr(pData), dataSize, fmt::ptr(pRespInfoOption));
+#ifdef ENABLE_DISCORD_RPC
+    std::array<char, 2048> buffer;
+    if (pData && dataSize >= 14 && dataSize <= buffer.size() &&
+        CrossCreaseLive::CopyGuestData(pData, buffer.data(), dataSize)) {
+        const auto body = std::string_view(buffer.data(), dataSize);
+        if (body.starts_with("{") && body.find("\"gameStatus\"") != std::string_view::npos) {
+            const auto payload = nlohmann::json::parse(body, nullptr, false);
+            if (payload.is_object() && payload.contains("gameStatus") && payload["gameStatus"].is_string()) {
+                DiscordRPCHandler::ObserveStatus(payload["gameStatus"].get<std::string>());
+            }
+        }
+    }
+#endif
     return sendRequest(requestId, 0, pData, dataSize, 1, pRespInfoOption);
 }
 

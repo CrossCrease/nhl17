@@ -190,8 +190,12 @@ add_library(Dear_ImGui
         imgui/imgui_internal.h
         imgui/imgui_tables.cpp
         imgui/imgui_widgets.cpp
+        # FreeType font loader with hinting: sharp overlay text (the CrossCrease friends panel and
+        # the runtime's overlays); chosen at start-up in imgui_core.cpp.
+        imgui/misc/freetype/imgui_freetype.cpp
 )
-target_include_directories(Dear_ImGui INTERFACE imgui/)
+target_include_directories(Dear_ImGui PUBLIC imgui/)
+target_link_libraries(Dear_ImGui PRIVATE Freetype::Freetype)
 
 # Tracy
 if (CMAKE_BUILD_TYPE STREQUAL "Release")

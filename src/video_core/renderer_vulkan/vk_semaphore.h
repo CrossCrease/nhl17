@@ -47,6 +47,8 @@ public:
     void Wait(u64 tick);
 
 protected:
+    void AdvanceGpuTick(u64 completed);
+
     const Instance& instance;
     vk::UniqueSemaphore semaphore;    ///< Timeline semaphore.
     std::atomic<u64> gpu_tick{0};     ///< Current known GPU tick.

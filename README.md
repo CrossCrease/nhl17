@@ -6,18 +6,40 @@ SPDX-License-Identifier: GPL-2.0-or-later
 
 # CrossCrease NHL 17
 
+### Faceoff diagnostics on Windows (0.4.21)
+
+For NHL 17 CUSA04326 01.00, install the same update through the CrossCrease launcher on both PCs. Press **F8 once at the main menu** on each PC and acknowledge the confirmation. Start one Online Versus match. If the opening faceoff repeats, allow two drops in that match. Otherwise play through the first stoppage. Close NHL 17 normally. Choose **Yes** to run the CPU test and save a local JSON file. Keep the two files from that same match together. No automatic upload occurs.
+
+Recording may slow the opening faceoff. It ends with the session. A CPU-only or partial report cannot establish that the game stayed in sync. See [the comparison guide](documents/faceoff-diagnostics.md) for what the report measures and how to interpret it.
+
+For a controlled test, use matching rosters, the base game and 60 fps on both PCs. NHL 17 1.00 on Windows uses division and square root for decoded packed AVX reciprocal estimates. Mixed-hardware results are still being tested.
+
 CrossCrease NHL 17 is the runtime that lets you play **NHL 17 (PlayStation 4)** on Windows as part of [CrossCrease](https://github.com/CrossCrease). It is a fork of the [shadPS4](https://github.com/shadps4-emu/shadPS4) emulator with compatibility, performance and online work for NHL 17, plus the scripts that start the game the supported way.
 
 This is **not** an official shadPS4 release. Please report problems with this build to CrossCrease, not to the shadPS4 project. The original shadPS4 README is kept in [README.shadPS4.md](README.shadPS4.md).
 
 ## Playing
 
+### Download
+
+**[Download the CrossCrease launcher](https://github.com/CrossCrease/nhl17/releases/latest/download/crosscrease-launcher-windows-x64.zip)** (Windows 10/11 x64). Unzip it to a folder you own, for example `Documents\CrossCrease`, and start `CrossCrease.exe`. The launcher installs this runtime, keeps it and itself up to date, and starts the game. Every [release](https://github.com/CrossCrease/nhl17/releases) of this repository carries the current launcher, and its notes list what changed in the game.
+
 Most players never build this project. They use the [CrossCrease launcher](https://github.com/CrossCrease/launcher):
 
-1. Install the launcher and select **NHL 17**.
+1. Install the launcher (above) and select **NHL 17**.
 2. Press **Download**. The launcher installs the latest runtime from this repository's [releases](https://github.com/CrossCrease/nhl17/releases) and checks its checksum.
 3. Open **Game settings** and select your game's `eboot.bin` (or its folder).
 4. Press **Play**. The first time, the launcher asks for your online ID (the server can stay `default`). The game then connects to the CrossCrease server. With **Start with the game update** turned off, the base game (1.00) starts online too; base-game players play online against other base-game players only.
+
+### Game modes
+
+These modes are playable online on the CrossCrease server:
+
+- **Online Versus**
+- **Online Shootout**
+- **Online Team Play**
+- **EASHL**: most game modes
+- **HUT** (Hockey Ultimate Team): some features; still experimental
 
 ### What you need
 
@@ -28,13 +50,40 @@ On Linux, players currently run the Windows runtime under Proton. A native Linux
 
 CrossCrease never includes or downloads game files, console firmware, keys or saves.
 
+### Frame rate, image quality and controller response
+
+On NHL 17 1.00 at 60 Hz, CrossCrease targets 60 FPS throughout the match, including arena introductions, stoppages and replays. The front end keeps the game's pacing. Detection follows the two match archives, so it includes in-match overlays. It cannot add new motion to prerecorded footage. Set `CROSSCREASE_MATCH_60=0` before launch to compare with native pacing. Other game versions and refresh settings keep their native divisors.
+
+Use `--flip-rate 0 --requested-rate 0` at 60 Hz to select steady full-rate samples the game requested. Use `--flip-rate 0 --requested-rate 1` for scenes raised from 30 to 60 FPS. Both filters exclude rate transitions. Capture gameplay separately because other scenes can also request 60 FPS. The start program preserves rate changes in `timing.log`. For older captures without those events, use the original runtime log.
+
+Texture lookup, page tracking and CPU texture staging work across all render resolutions. Higher resolutions can still increase GPU load. Command profiles include `lookup_ms` for image lookup and creation, `track_ms` for changes to tracked image ranges and `protect_ms` for host page protection calls. These can overlap.
+
+Small sparse buffer requests share 4 MiB GPU allocations with separate aligned offsets. At most one allocation has an unused tail. In command profiles, `ArenaMakeResident` covers the full setup and `ArenaAllocateMemory` measures new allocations within it. Compare the same intro skip with the same cache and separate the skip from uninterrupted playback. Sparse events can span multiple frame samples.
+
+At 60 Hz in paced or ready mode, a match scene raised from 30 FPS can complete one late flip during the first third of an empty refresh interval. Normal gameplay, front-end menus and the vblank timer keep their existing timing. The frame summary includes `recovered_flips` when available. Empty slots still count the initial misses. Rate-filtered summaries omit transitions, so inspect raw frame intervals too when measuring loads and skips.
+
+On MSVC and clang-cl builds, CPU-backed texture uploads of at least 1 MiB use four disjoint copy ranges. They finish before the staging buffer is flushed. Smaller transfers and other toolchains retain the serial copy. GPU-modified textures keep their existing synchronization path. No graphics setting changes are required.
+
+With `-ProfileScopes`, each `Command slice` line describes one GPU command processor task that took at least 4 ms of host time. Compare its end time (`at_ms`) with frame timing samples. Draw and dispatch times include nested work such as texture preparation, compilation and synchronization, so do not sum the fields. `staged_bytes` and `stage_ms` cover CPU-backed texture staging. These measurements exclude time executing on the GPU itself except where the host waits for it.
+
+The runtime caches shaders and pipelines locally for later launches. The first time a scene uses a new shader, compilation can still interrupt play. Keep the game profile and its cache between runs. For diagnosis, use `tools/run_nhl17.ps1 -BaseOnly -Resolution 900p -FrameRate 60 -Presentation paced -ProfileScopes -FrameStats` with an isolated 1.00 profile. Compare the same matchup and camera twice, checking `Preloaded`, `CompileShaderModule`, `CompileGraphicsPipeline` and `SemaphoreWait` in the runtime log. Profiling adds overhead. Use a separate test profile for an empty cache so the player's cache stays intact.
+
+The launcher offers the following options in NHL 17 settings. The command-line equivalents work with the start program and the offline and online PowerShell scripts.
+
+- For offline play on a fast display, **120 fps + recovery** (`-FrameRate 120 -RecoverLateFlips`) lets one late frame complete in an unused refresh interval. It keeps the vblank timer running at 120 Hz. This is experimental and can still miss the 8.33 ms budget. Use standard timing online. Recovery is inactive at 60 Hz and for half-rate flips. It cannot detect an online match.
+- **Image filter** (`-Scaling default|off|fsr|sharp`) preserves existing settings by default. At 900p, the game already scales the scene to 1080p. Sharp runs RCAS on that output at 1080p, including the game HUD. Above 1080p it runs FSR 1 upscaling before sharpening. Below 1080p the filter is skipped. Try 1080p render resolution for more real detail if performance allows. Disable sharpening if edges shimmer.
+- **Frame delivery** (`-Presentation paced|ready`) defaults to paced. Low latency (ready) can reduce the time before showing a frame at the cost of uneven spacing. It does not change controller polling, game logic or network timing.
+- **Performance log** (`-TimingLog`) records frame and input diagnostics in `user/log/nhl17_log.txt`. The start program also extracts timing summaries to `logs/online-<time>/timing.log` on exit. Compare the same camera and game situation with one setting changed. The input probe times the next frame after a read. Use the [screen meter](tools/latency/README.md) to check when animation starts. Disable logging after testing.
+
+For a 60 Hz gameplay comparison, run `python tools/summarize_frame_stats.py timing.log --flip-rate 0 --requested-rate 0 --last 60` on each capture. Exclude menus and stoppages. Check late frames and empty slots alongside average FPS. In paced mode, once the GPU finishes early, the presentation thread sleeps until the scheduled time or the next vblank, whichever comes first. The summary counts timer waits per completed flip and waits longer than 500 µs. Mean paced wake lateness measures how far the timer returned past the scheduled time for frames ready early. It excludes GPU-late frames and does not measure display latency. Older logs omit these counters.
+
 ## Repository layout
 
 | Path | Contents |
 | --- | --- |
 | `src/`, `externals/`, `CMakeLists.txt` | The emulator source (shadPS4 plus CrossCrease changes). |
 | `tools/run_nhl17.ps1` | Supported way to start the game (configuration, environment, separate player data folder). Applies `patches/nhl17-compat.xml` together with any `-PatchFile`. |
-| `patches/nhl17-compat.xml` | CrossCrease compatibility patch for update 1.08, applied in memory (addresses are ELF virtual address + 0x400000, the shadPS4 convention). Currently fixes the main-menu invitation accept that stayed on "Connecting", and the empty Ranked OTP Quick Match tile on the Online Team Play hub (a `chunkzip_text` line that corrects one hub-script line in `boot.big` as the game reads it; the file on disk is not changed). The file's comments explain each change. |
+| `patches/nhl17-compat.xml` | CrossCrease compatibility patches, applied in memory to the game version each entry names (1.00 or 1.08) (addresses are ELF virtual address + 0x400000, the shadPS4 convention). Currently fixes the main-menu invitation accept that stayed on "Connecting", and the empty Ranked OTP Quick Match tile on the Online Team Play hub (a `chunkzip_text` line that corrects one hub-script line in `boot.big` as the game reads it; the file on disk is not changed), both 1.08 only; and a crash while taking a shot (1.00 and 1.08). The file's comments explain each change. |
 | `patches/nhl17-resolution-720p.xml`, `patches/nhl17-resolution-1080p.xml`, `patches/nhl17-resolution-1440p.xml` | Optional render resolution patches for the base game (1.00) and the update (1.08), applied in memory when `-Resolution 720p`, `1080p` or `1440p` is chosen. The game normally draws at 1600x900 and scales to 1080p; 720p (1280x720) needs about a third less graphics work, for slower graphics cards. The files' comments explain the patched values. |
 | `tools/start/CrossCreaseNhl17.cs`, `tools/build_start_program.ps1` | `crosscrease-nhl17.exe`, what the launcher (0.9.1+) runs: `play` starts the game connected to a CrossCrease server using the runtime package's `online\` files (the base game with `-BaseOnly`; `-Resolution 720p\|900p\|1080p\|1440p` and `-FrameRate 60\|120` for the graphics options; 120 runs offline gameplay at up to 120 fps, online matches stay near 60) and writes `<data>\logs\online-<time>\launch.log`; `rename` renames an online ID. It needs no PowerShell, so it also runs under Wine/Proton. It does the same as the scripts below; keep them in step. |
 | `tools/run_nhl17_online.ps1`, `tools/rename_online_id.ps1` | The same as `crosscrease-nhl17.exe play` / `rename`, as PowerShell scripts: what launchers up to 0.9.0 run, and handy for developer tests. |
@@ -69,3 +118,13 @@ Releases follow semantic versioning. The version lives in `tools/release/VERSION
 CrossCrease NHL 17 is licensed under the **GNU General Public License v2.0 or later**, like shadPS4; see [LICENSE](LICENSE) and [LICENSES/](LICENSES/). It is built on the work of the shadPS4 team and contributors; full credits are in [README.shadPS4.md](README.shadPS4.md) and the Git history. Bundled third-party components keep their own licenses (see `externals/` and `REUSE.toml`).
 
 NHL and the NHL Shield are trademarks of the National Hockey League. EA SPORTS and NHL 17 are trademarks of Electronic Arts Inc. PlayStation is a trademark of Sony Interactive Entertainment. CrossCrease is not affiliated with or endorsed by any of them.
+
+## Discord Rich Presence
+
+Discord Rich Presence shows NHL 17, the cover with a CrossCrease logo badge and elapsed play time when Discord Desktop is running and activity sharing is enabled. This is on by default for new and existing Windows installations. The old discord_rpc_enabled setting belonged to an inactive integration and has no effect on CrossCrease presence. With the game closed, set **General → crosscrease_discord_presence** in the game's user/config.json to false to disable it or true to enable it. Add the key if it is missing. You can also disable activity sharing in Discord. Restart the game after changing the setting. Outside matches, Discord shows 'Plays on CrossCrease' and any recognized screen or lobby. In a match, the first line shows the mode and optional opponent. The second shows the score (home first, with team abbreviations when available) and period. Online mode detection requires a compatible CrossCrease game server. To include a visible opponent’s username during one-on-one Online Versus, enable **General → crosscrease_discord_opponents** and restart the game. This is off by default. People who can see your Discord activity can see the details you share.
+
+## Runtime log
+
+Look in `user/log/nhl17_log.txt` for the CPU and GPU models. CrossCrease uses this name even with separate title logs enabled. A normal game session replaces startup output. Append mode keeps it and adds a hardware header for each launch. A failed hardware query reports `unavailable`.
+
+CrossCrease replaces detected host paths and the remainder of that line with `<path>` before writing runtime and launch logs. This covers paths with spaces. The game can still report virtual paths such as `/app0/eboot.bin`. Older files and previous entries kept by append mode are unchanged. Review old logs before sharing them.

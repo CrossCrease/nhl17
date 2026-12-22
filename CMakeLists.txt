@@ -119,6 +119,11 @@ endif()
 include("${CMAKE_CURRENT_SOURCE_DIR}/externals/cmake-modules/GetGitRevisionDescription.cmake")
 get_git_head_revision(GIT_REF_SPEC GIT_REV)
 git_describe(GIT_DESC --always --long --dirty)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS tools/release/VERSION)
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/tools/release/VERSION" CROSSCREASE_VERSION LIMIT_COUNT 1)
+if(CROSSCREASE_VERSION MATCHES "^[0-9]+[.][0-9]+[.][0-9]+-[A-Za-z0-9.-]+$")
+    set(GIT_DESC "v${CROSSCREASE_VERSION}")
+endif()
 git_branch_name(GIT_BRANCH)
 string(TIMESTAMP BUILD_DATE "%Y-%m-%d %H:%M:%S")
 
@@ -812,6 +817,8 @@ set(COMMON src/common/logging/classes.cpp
            src/common/enum.h
            src/common/incremental_id.h
            src/common/interval_set.h
+           src/common/input_latency.cpp
+           src/common/input_latency.h
            src/common/io_file.cpp
            src/common/io_file.h
            src/common/lru_cache.h
@@ -1008,6 +1015,14 @@ set(CORE src/core/aerolib/stubs.cpp
          src/core/module.cpp
          src/core/module.h
          src/core/platform.h
+         src/core/crosscrease_friends.cpp
+         src/core/crosscrease_friends.h
+         externals/friends-panel/src/friends_panel.cpp
+         externals/friends-panel/src/id_account.cpp
+         externals/friends-panel/src/id_account.h
+         externals/friends-panel/include/crosscrease/friends_panel.h
+         src/core/crosscrease_live.cpp
+         src/core/crosscrease_live.h
          src/core/signals.cpp
          src/core/signals.h
          src/core/thread.cpp
@@ -1361,6 +1376,7 @@ target_link_libraries(shadps4 PRIVATE libprotobuf)
 target_link_libraries(shadps4 PRIVATE ZArchive::zarchive)
 target_link_libraries(shadps4 PRIVATE zstd::libzstd)
 target_include_directories(shadps4 PRIVATE "${SHADNET_PROTO_OUT}")
+target_include_directories(shadps4 PRIVATE externals/friends-panel/include)
 
 if (${CMAKE_SYSTEM_NAME} STREQUAL "FreeBSD")
     target_link_libraries(shadps4 PRIVATE "/usr/lib/libusb.so")

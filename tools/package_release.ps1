@@ -20,6 +20,7 @@ param(
     [string]$ServerAddress = '',
     [string]$Repository = 'CrossCrease/nhl17',
     [string]$MinimumLauncher = '0.7.0',
+    [string]$SourceCommit = '',
     [string]$LinuxRuntime = ''
 )
 $ErrorActionPreference = 'Stop'
@@ -59,6 +60,14 @@ function New-Package([string]$Folder, [string]$FileName) {
 }
 
 $sourceUrl = "https://github.com/$Repository/tree/v$version"
+$notesUrl = "https://github.com/$Repository/releases/tag/v$version"
+if ($SourceCommit) {
+    if (!$version.Contains('-') -or $SourceCommit -notmatch '^[0-9a-f]{40}$') {
+        throw 'A source commit is only supported for prereleases and must be a full Git SHA.'
+    }
+    $sourceUrl = "https://github.com/$Repository/tree/$SourceCommit"
+    $notesUrl = "https://github.com/$Repository/blob/$SourceCommit/CHANGELOG.md"
+}
 $notice = @"
 CrossCrease NHL 17 runtime $version
 
@@ -135,15 +144,28 @@ if ($LinuxRuntime) {
 
 Remove-Item -LiteralPath $staging -Recurse -Force
 
+# What each release changed, newest first: the "## <version> - <summary>" (dash or em dash) headings of CHANGELOG.md up to
+# this release. Launcher 0.12.0+ shows the ones newer than the player's runtime when it offers the update.
+$changes = @()
+foreach ($line in Get-Content -LiteralPath (Join-Path $root 'CHANGELOG.md') -Encoding UTF8) {
+    if ($line -match '^## (\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?) [-\u2013\u2014]+ (.+)$') {
+        if ($changes.Count -eq 0 -and $Matches[1] -ne $version) { continue }
+        $changes += [ordered]@{ version = $Matches[1]; summary = $Matches[2].Trim() }
+        if ($changes.Count -ge 12) { break }
+    }
+}
+if ($changes.Count -eq 0 -or $changes[0].version -ne $version) { throw "CHANGELOG.md has no '## $version - <summary>' heading." }
+
 $feed = [ordered]@{
     schema_version = 1
     game = 'nhl17'
     release = $version
     prerelease = $version.Contains('-')
     published = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd')
-    notes_url = "https://github.com/$Repository/releases/tag/v$version"
+    notes_url = $notesUrl
     source_url = $sourceUrl
     minimum_launcher = $MinimumLauncher
+    changes = $changes
     packages = @(
         [ordered]@{
             id = 'runtime'; name = 'NHL 17 runtime'; version = $version

@@ -1,7 +1,11 @@
 // SPDX-FileCopyrightText: Copyright 2024 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include <cstring>
+#include <chrono>
+#include <nlohmann/json.hpp>
+#include "common/discord_activity.h"
+#include "core/crosscrease_friends.h"
+#include "core/emulator_settings.h"
 #include <ctime>
 #include "discord_rpc_handler.h"
 
@@ -10,41 +14,47 @@ namespace DiscordRPCHandler {
 void RPC::init() {
     DiscordEventHandlers handlers{};
 
-    Discord_Initialize("1139939140494971051", &handlers, 1, nullptr);
+    Discord_Initialize("1583035147865825344", &handlers, 0, nullptr);
     startTimestamp = time(nullptr);
     rpcEnabled = true;
 }
 
-void RPC::setStatusIdling() {
-    DiscordRichPresence rpc{};
-    rpc.largeImageKey = "https://cdn.jsdelivr.net/gh/shadps4-emu/shadPS4@main/.github/shadps4.png";
-    rpc.largeImageText = "shadPS4 is a PS4 emulator";
-    rpc.startTimestamp = startTimestamp;
-    rpc.details = "Idle";
-
-    status = RPCStatus::Idling;
-    Discord_UpdatePresence(&rpc);
+void RPC::setStatusPlaying(const std::string& game_name) {
+    const bool names = EmulatorSettings.IsDiscordOpponents();
+    const bool network = EmulatorSettings.IsShadNetEnabled() && EmulatorSettings.IsConnectedToNetwork();
+    publish(game_name, {});
+    worker = std::jthread([this, game_name, names, network](std::stop_token stop) {
+        Activity previous;
+        while (Common::StoppableTimedWait(stop, std::chrono::seconds(4))) {
+            const auto response = network ? CrossCreaseFriends::DiscordActivity(names) : "";
+            const auto activity = Describe(response, CrossCreaseLive::CurrentScore(), network, names);
+            if (!stop.stop_requested() && previous != activity) {
+                publish(game_name, activity);
+                previous = activity;
+            }
+        }
+    });
 }
 
-void RPC::setStatusPlaying(const std::string& game_name, const std::string& game_id) {
+void RPC::publish(const std::string& game_name, const Activity& activity) {
     DiscordRichPresence rpc{};
-
-    rpc.details = "Playing";
-    rpc.state = game_name.c_str();
-    std::string largeImageUrl =
-        "https://store.playstation.com/store/api/chihiro/00_09_000/titlecontainer/US/en/999/" +
-        game_id + "_00/image";
-    rpc.largeImageKey = largeImageUrl.c_str();
+    rpc.state = activity.state.empty() ? nullptr : activity.state.c_str();
+    rpc.details = activity.details.c_str();
+    rpc.largeImageKey = "cover";
     rpc.largeImageText = game_name.c_str();
+    rpc.smallImageKey = "https://crosscrease.com/assets/apple-touch-icon.png";
+    rpc.smallImageText = "CrossCrease";
     rpc.startTimestamp = startTimestamp;
-
-    status = RPCStatus::Playing;
     Discord_UpdatePresence(&rpc);
 }
 
 void RPC::shutdown() {
     if (rpcEnabled) {
         rpcEnabled = false;
+        worker.request_stop();
+        if (worker.joinable()) {
+            worker.join();
+        }
         Discord_ClearPresence();
         Discord_Shutdown();
     }

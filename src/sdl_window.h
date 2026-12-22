@@ -72,7 +72,8 @@ public:
         return window_info;
     }
 
-    void SetIcon(std::span<const u8> png_data);
+    void SetIcon(std::span<const u8> png_data, std::string_view title_id = {});
+    void SetTaskbarIcon(std::span<const u8> png_data, std::string_view title_id);
 
     void WaitEvent();
     void InitTimers();

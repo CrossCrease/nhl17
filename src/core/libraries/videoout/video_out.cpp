@@ -3,6 +3,7 @@
 
 #include "common/assert.h"
 #include "common/elf_info.h"
+#include "common/input_latency.h"
 #include "common/logging/log.h"
 #include "core/emulator_settings.h"
 #include "core/libraries/kernel/time.h"
@@ -357,6 +358,7 @@ s32 sceVideoOutSubmitEopFlip(s32 handle, u32 buf_id, u32 mode, s64 flip_arg, voi
         ++port->flip_status.gc_queue_num;
         ++port->flip_status.flip_pending_num;
         port->flip_status.submit_tsc = Kernel::sceKernelReadTsc();
+        Common::InputLatency::OnGuestFlip();
     }
 
     Platform::IrqC::Instance()->RegisterOnce(

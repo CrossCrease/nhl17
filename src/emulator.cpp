@@ -16,6 +16,7 @@
 #include "common/logging/log.h"
 #include "common/string_util.h"
 #include "common/thread.h"
+#include "core/crosscrease_live.h"
 #include "core/emulator_settings.h"
 #include "core/ipc/ipc.h"
 #ifdef ENABLE_DISCORD_RPC
@@ -99,6 +100,9 @@ void Emulator::Shutdown() {
         return;
     }
     Common::Log::Flush();
+#ifdef ENABLE_DISCORD_RPC
+    Common::Singleton<DiscordRPCHandler::RPC>::Instance()->shutdown();
+#endif
     Libraries::SaveData::Backup::StopThread();
     Storage::DataBase::Instance().Close();
     play_time_thread.request_stop();
@@ -446,9 +450,7 @@ void Emulator::Run(std::filesystem::path file, std::vector<std::string> args,
 
     EmulatorSettings.Load(id);
     // Switch to configured log
-    Common::Log::Switch((!id.empty() && EmulatorSettings.IsLogSeparate()) ? id + ".log"
-                                                                          : "shad_log.txt",
-                        append_log);
+    Common::Log::Switch(append_log);
 
     auto guest_eboot_path = "/app0/" + eboot_name.generic_string();
 
@@ -588,26 +590,22 @@ void Emulator::Run(std::filesystem::path file, std::vector<std::string> args,
     game_info.trophy_index_map =
         ExtractTrophies("/app0/sce_sys/npbind.dat", "/app0/sce_sys/trophy");
 
-    std::string game_title = fmt::format("{} - {} <{}>", id, title, app_version);
-    std::string window_title = "";
-    std::string remote_url(Common::g_scm_remote_url);
-    std::string remote_host = Common::GetRemoteNameFromLink();
-    if (Common::g_is_release) {
-        if (remote_host == "shadps4-emu" || remote_url.length() == 0) {
-            window_title = fmt::format("shadPS4 v{} | {}", Common::g_version, game_title);
-        } else {
-            window_title =
-                fmt::format("shadPS4 {}/v{} | {}", remote_host, Common::g_version, game_title);
-        }
-    } else {
-        if (remote_host == "shadps4-emu" || remote_url.length() == 0) {
-            window_title = fmt::format("shadPS4 v{} {} {} | {}", Common::g_version,
-                                       Common::g_scm_branch, Common::g_scm_desc, game_title);
-        } else {
-            window_title = fmt::format("shadPS4 v{} {}/{} {} | {}", Common::g_version, remote_host,
-                                       Common::g_scm_branch, Common::g_scm_desc, game_title);
-        }
+    // CrossCrease window title (workspace rule):
+    // CrossCrease/<game id> v.<runtime version> | <title ID> - <game title> <<game version>>
+    // Runtime version = the release tag from git describe (v0.4.17-0-gHASH -> 0.4.17).
+    std::string runtime_version(Common::g_scm_desc);
+    if (!runtime_version.empty() && runtime_version[0] == 'v') {
+        runtime_version.erase(0, 1);
     }
+    if (const auto pos = runtime_version.find("-0-g");
+        pos != std::string::npos && runtime_version.find("-dirty") == std::string::npos) {
+        runtime_version.erase(pos);
+    }
+    if (runtime_version.empty()) {
+        runtime_version = "dev";
+    }
+    const std::string window_title = fmt::format("CrossCrease/nhl17 v.{} | {} - {} <{}>",
+                                                 runtime_version, id, title, app_version);
     window = std::make_unique<Frontend::WindowSDL>(EmulatorSettings.GetWindowWidth(),
                                                    EmulatorSettings.GetWindowHeight(), controllers,
                                                    window_title);
@@ -615,7 +613,7 @@ void Emulator::Run(std::filesystem::path file, std::vector<std::string> args,
     g_window = window.get();
 
     if (auto icon = mnt->ReadFile("/app0/sce_sys/icon0.png")) {
-        window->SetIcon(*icon);
+        window->SetIcon(*icon, id);
     } else {
         window->SetIcon({});
     }
@@ -694,6 +692,7 @@ void Emulator::Run(std::filesystem::path file, std::vector<std::string> args,
         LOG_CRITICAL(Loader, "Failed to load game's eboot.bin: {}", guest_eboot_path);
         std::quick_exit(0);
     }
+    CrossCreaseLive::Start(linker->GetModule(0)->GetBaseAddress());
 
 #ifdef ENABLE_DISCORD_RPC
     // Discord RPC
@@ -702,7 +701,7 @@ void Emulator::Run(std::filesystem::path file, std::vector<std::string> args,
         if (rpc->getRPCEnabled() == false) {
             rpc->init();
         }
-        rpc->setStatusPlaying(game_info.title, id);
+        rpc->setStatusPlaying(game_info.title);
     }
 #endif
 

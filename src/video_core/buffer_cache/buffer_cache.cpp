@@ -2,15 +2,19 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cstdlib>
 #include <chrono>
 #include <cstring>
+#ifdef _MSC_VER
+#include <execution>
+#endif
 #include <magic_enum/magic_enum.hpp>
 #include <xxhash.h>
 
 #include "common/alignment.h"
-#include "common/performance_scope.h"
+#include "video_core/command_profile.h"
 #include "core/debug_state.h"
 #include "core/memory.h"
 #include "video_core/amdgpu/liverpool.h"
@@ -179,8 +183,9 @@ void BufferCache::ReadMemory(VAddr device_addr, u64 size, bool is_write, bool as
             memory_tracker->MarkRegionAsCpuModified(device_addr, size);
         }
     };
-    const bool use_snapshots = is_write && !async && !no_snapshot;
     const VAddr page_addr = Common::AlignDown(device_addr, BYTES_PER_PAGE);
+    const bool use_snapshots = !async && !no_snapshot && size != 0 &&
+                               size <= BYTES_PER_PAGE - (device_addr - page_addr);
     if (assume_locks) {
         // Already on the GPU thread: serve the fault here.
         if (use_snapshots) {
@@ -188,9 +193,11 @@ void BufferCache::ReadMemory(VAddr device_addr, u64 size, bool is_write, bool as
             const auto [window_start, window_end] = get_window(arena);
             SnapshotRead read;
             if (PrepareSnapshotRead(device_addr, window_start, window_end, read)) {
-                WriteSnapshotRead(read);
+                WaitSnapshotRead(read);
                 if (CommitSnapshotRead(read, page_addr)) {
-                    memory_tracker->MarkRegionAsCpuModified(device_addr, size);
+                    if (is_write) {
+                        memory_tracker->MarkRegionAsCpuModified(device_addr, size);
+                    }
                     return;
                 }
             }
@@ -200,8 +207,9 @@ void BufferCache::ReadMemory(VAddr device_addr, u64 size, bool is_write, bool as
     }
     if (use_snapshots) {
         // The GPU thread picks the snapshots, this guest thread waits for them, so the GPU
-        // thread keeps feeding the GPU in the meantime. When the GPU writes the page again
-        // while this thread waits, the snapshot path is tried again before the exact path.
+        // thread keeps feeding the GPU in the meantime; then the GPU thread writes them. When
+        // the GPU writes the page again while this thread waits, the snapshot path is tried
+        // again before the exact path.
         static constexpr int MaxAttempts = 3;
         for (int attempt = 0; attempt < MaxAttempts; ++attempt) {
             SnapshotRead read;
@@ -217,13 +225,13 @@ void BufferCache::ReadMemory(VAddr device_addr, u64 size, bool is_write, bool as
             if (!prepared) {
                 return;
             }
-            WriteSnapshotRead(read);
+            WaitSnapshotRead(read);
             bool committed = false;
             liverpool->SendCommand<true>([&] {
                 committed = CommitSnapshotRead(read, page_addr);
-                if (committed) {
+                if (committed && is_write) {
                     memory_tracker->MarkRegionAsCpuModified(device_addr, size);
-                } else if (attempt + 1 == MaxAttempts) {
+                } else if (!committed && attempt + 1 == MaxAttempts) {
                     flush_request();
                 }
             });
@@ -327,9 +335,27 @@ std::pair<const Buffer*, u64> BufferCache::ObtainBufferForImage(VAddr device_add
     if (IsRegionGpuModified(device_addr, size)) {
         return ObtainBuffer(device_addr, size);
     }
+    COMMAND_SCOPE("StageImage", staging);
+    if (Common::PerformanceScope::Enabled()) {
+        CommandProfile::Current().staged_bytes += size;
+    }
     const auto staging = staging_pool.Request(size, VideoCore::MemoryType::HostUncached,
                                               instance.StorageMinAlignment());
-    memory->CopySparseMemory(device_addr, staging.mapped, staging.size);
+#ifdef _MSC_VER
+    // The MSVC parallel backend joins before Flush and uses the existing system worker pool.
+    if (size >= 1_MB) {
+        constexpr std::array<u32, 4> parts{0, 1, 2, 3};
+        const u64 stride = Common::AlignDown(staging.size / parts.size(), Core::GUEST_PAGE_SIZE);
+        std::for_each(std::execution::par, parts.begin(), parts.end(), [&](u32 part) {
+            const u64 offset = stride * part;
+            const u64 length = part == parts.back() ? staging.size - offset : stride;
+            memory->CopySparseMemory(device_addr + offset, staging.mapped + offset, length);
+        });
+    } else
+#endif
+    {
+        memory->CopySparseMemory(device_addr, staging.mapped, staging.size);
+    }
     staging.Flush();
     return {staging.buffer, staging.offset};
 }
@@ -468,6 +494,39 @@ const Buffer* BufferCache::GetArena(u64 first_block, u64 last_block) {
     return new_arena;
 }
 
+vk::DeviceMemory BufferCache::AllocateArenaMemory(u64 size, u64& offset) {
+    constexpr u64 ChunkSize = 4_MB;
+    if (arena_chunk && size <= ChunkSize - arena_chunk_used) {
+        offset = arena_chunk_used;
+        arena_chunk_used += size;
+        return arena_chunk;
+    }
+
+    // Keep at most one partially used chunk. Oversized requests leave its tail available.
+    const bool new_chunk = size < ChunkSize && (!arena_chunk || arena_chunk_used == ChunkSize);
+    const vk::MemoryAllocateFlagsInfo flags = {
+        .flags = vk::MemoryAllocateFlagBits::eDeviceAddress,
+    };
+    vk::MemoryAllocateInfo info = {
+        .pNext = instance.IsBufferDeviceAddressSupported() ? &flags : nullptr,
+        .allocationSize = new_chunk ? ChunkSize : size,
+        .memoryTypeIndex = arena_memory_type_index,
+    };
+    PERFORMANCE_SCOPE("ArenaAllocateMemory");
+    auto allocation = instance.GetDevice().allocateMemoryUnique(info);
+    if (new_chunk && allocation.result == vk::Result::eErrorOutOfDeviceMemory) {
+        info.allocationSize = size;
+        allocation = instance.GetDevice().allocateMemoryUnique(info);
+    }
+    const auto memory = arena_allocations.emplace_back(Vulkan::Check(std::move(allocation))).get();
+    offset = 0;
+    if (info.allocationSize > size) {
+        arena_chunk = memory;
+        arena_chunk_used = size;
+    }
+    return memory;
+}
+
 void BufferCache::EnsureResident(const Buffer* arena, u64 first_block, u64 last_block) {
     u32 resident_blocks{};
     IntervalList bind_ranges;
@@ -482,21 +541,13 @@ void BufferCache::EnsureResident(const Buffer* arena, u64 first_block, u64 last_
     PERFORMANCE_SCOPE("ArenaMakeResident");
 
     const bool has_bda = instance.IsBufferDeviceAddressSupported();
-    const vk::MemoryAllocateFlagsInfo alloc_flags = {
-        .flags = vk::MemoryAllocateFlagBits::eDeviceAddress,
-    };
-    const vk::MemoryAllocateInfo alloc_info = {
-        .pNext = has_bda ? &alloc_flags : nullptr,
-        .allocationSize = resident_blocks << block_shift,
-        .memoryTypeIndex = arena_memory_type_index,
-    };
-    const auto device_memory = Vulkan::Check(instance.GetDevice().allocateMemory(alloc_info));
+    u64 memory_offset{};
+    const auto device_memory = AllocateArenaMemory(u64{resident_blocks} << block_shift, memory_offset);
 
     boost::container::small_vector<vk::BufferCopy, 8> copies;
     const auto staging =
         staging_pool.Request(resident_blocks * sizeof(vk::DeviceAddress), MemoryType::HostUncached);
 
-    u64 memory_offset{};
     ArenaBinds* binds = BindsForArena(arena);
     auto* bda_addrs = reinterpret_cast<vk::DeviceAddress*>(staging.mapped);
     u64 offset = staging.offset;
@@ -504,6 +555,7 @@ void BufferCache::EnsureResident(const Buffer* arena, u64 first_block, u64 last_
         Backing backing;
         backing.start = range.start;
         backing.end = range.end;
+        backing.arena = arena;
         backing.memory = device_memory;
         backing.offset = memory_offset >> block_shift;
         resident_ranges.Add(backing);
@@ -733,10 +785,6 @@ bool BufferCache::PrepareSnapshotRead(VAddr device_addr, VAddr window_start, VAd
             page.addr = jt->first;
             page.slot = jt->second.slot;
             page.snapshot_tick = jt->second.snapshot_tick;
-            gpu_modified_ranges.ForEachInRange(jt->first, BYTES_PER_PAGE,
-                                               [&](VAddr start, VAddr end) {
-                                                   page.ranges.emplace_back(start, end);
-                                               });
             read.tick = std::max(read.tick, jt->second.snapshot_tick);
         }
     }
@@ -752,20 +800,11 @@ bool BufferCache::PrepareSnapshotRead(VAddr device_addr, VAddr window_start, VAd
     return true;
 }
 
-void BufferCache::WriteSnapshotRead(const SnapshotRead& read) {
+void BufferCache::WaitSnapshotRead(const SnapshotRead& read) {
     auto* semaphore = scheduler.GetWorkSemaphore();
     if (!semaphore->IsFree(read.tick)) {
         PERFORMANCE_SCOPE("WaitReadbackSnapshot");
         semaphore->Wait(read.tick);
-    }
-    for (const auto& page : read.pages) {
-        const u64 slot_offset = u64(page.slot) * BYTES_PER_PAGE;
-        readback_snapshots->Invalidate(slot_offset, BYTES_PER_PAGE);
-        const u8* data = readback_snapshots->mapped_data.data() + slot_offset;
-        for (const auto& [start, end] : page.ranges) {
-            memory->TryWriteBacking(std::bit_cast<u8*>(start), data + (start - page.addr),
-                                    end - start);
-        }
     }
 }
 
@@ -774,11 +813,21 @@ bool BufferCache::CommitSnapshotRead(const SnapshotRead& read, VAddr page_addr) 
     std::scoped_lock lk{readback_mutex};
     for (const auto& page : read.pages) {
         const auto it = readback_pages.find(page.addr);
-        // A page the GPU wrote again since its snapshot stays GPU modified.
+        // A page the GPU wrote again since its snapshot stays GPU modified. A page that another
+        // fault served since this one picked it is no longer GPU modified: the guest may have
+        // written it since then, so its snapshot must not be written over the guest's data.
         if (it == readback_pages.end() || it->second.state != ReadbackState::Snapshotted ||
-            it->second.snapshot_tick != page.snapshot_tick) {
+            it->second.snapshot_tick != page.snapshot_tick ||
+            !memory_tracker->IsRegionGpuModified(page.addr, BYTES_PER_PAGE)) {
             continue;
         }
+        const u64 slot_offset = u64(page.slot) * BYTES_PER_PAGE;
+        readback_snapshots->Invalidate(slot_offset, BYTES_PER_PAGE);
+        const u8* data = readback_snapshots->mapped_data.data() + slot_offset;
+        gpu_modified_ranges.ForEachInRange(page.addr, BYTES_PER_PAGE, [&](VAddr start, VAddr end) {
+            memory->TryWriteBacking(std::bit_cast<u8*>(start), data + (start - page.addr),
+                                    end - start);
+        });
         gpu_modified_ranges.Subtract(page.addr, BYTES_PER_PAGE);
         memory_tracker->UnmarkRegionAsGpuModified(page.addr, BYTES_PER_PAGE, false);
         served |= page.addr == page_addr;
@@ -926,6 +975,9 @@ void BufferCache::SubmitPendingArenaBinds(Vulkan::SubmitInfo& info) {
     // recording the submission runs this without it.
     std::scoped_lock queue_lock{Vulkan::Scheduler::submit_mutex};
     auto submit_result = instance.GetGraphicsQueue().bindSparse(sparse_info);
+    if (submit_result == vk::Result::eErrorDeviceLost) {
+        instance.LogDeviceLost("queue submit");
+    }
     ASSERT_MSG(submit_result != vk::Result::eErrorDeviceLost, "Device lost during submit");
 
     pending_binds.clear();

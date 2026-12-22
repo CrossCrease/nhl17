@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <thread>
 #include <fmt/format.h>
 
@@ -212,6 +213,12 @@ void ShadNetClient::ConnectThread() {
     req.set_title_name(std::string(Common::ElfInfo::Instance().Title()));
     // Appear-Offline preference. shadNet handles us as offline for everyone else while set.
     req.set_appear_offline(m_appear_offline);
+    // CrossCrease: the launcher passes a short-lived ticket so the server can link this account
+    // to the player's CrossCrease ID (friends across games).
+    if (const char* ticket = std::getenv("CROSSCREASE_ID_TICKET"); ticket != nullptr && *ticket) {
+        req.set_crosscrease_ticket(ticket);
+    }
+    req.set_app_version(std::string(Common::ElfInfo::Instance().AppVer()));
 
     const u64 id = m_pkt_counter.fetch_add(1);
     if (!SendAll(BuildPacket(CommandType::Login, id, MakeProtoPayload(req)))) {

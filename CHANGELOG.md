@@ -16,6 +16,128 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
   `$XDG_RUNTIME_DIR/shadps4-pad-<pid>.sock` (owner only), with the same commands as the Windows
   named pipe, so test automation can press buttons without window focus. Windows is unchanged.
 
+- Prevent light L2 and R2 movements from briefly registering a press below the trigger threshold. Reduce temporary allocations when processing controller bindings.
+
+## 0.4.21 — Smoother match scenes, faster texture loading and F8 faceoff reports
+
+- NHL 17 1.00 now targets 60 fps for match intros, replays and stoppages at 60 Hz. In paced and ready modes, a short recovery window lets slightly late cinematic frames finish.
+- Reduce rendering stalls with faster texture lookups, parallel uploads, fewer shader cache reads, shared GPU allocations and reuse of current GPU readbacks. Optional timing logs now show frame-rate changes.
+- Press F8 once at the main menu on Windows with NHL 17 1.00 to record a local faceoff report. Both players can save a report after closing the game to compare Game Style, puck drops, player movement and online sync. Nothing is uploaded automatically.
+- Use consistent vector math on Windows for NHL 17 1.00. Mixed-CPU online play still needs testing.
+
+- Discord shows the match mode above the live score and period. The home team comes first. If either abbreviation is unavailable, the score uses Home and Away.
+- With a compatible game server, players can opt in to show their one-on-one Online Versus opponent on Discord. Set General.crosscrease_discord_opponents to true in user/config.json while the game is closed. This setting is off by default.
+
+- Experimental 120 fps late frame recovery for offline play. A frame that just missed a refresh can complete before the next one. The existing 60 and 120 fps choices keep their timing.
+- Optional RCAS sharpening at matching output resolution, including 900p scenes displayed at 1080p. Fixed the Vulkan output transition for FSR without sharpening. Added launch options for filtering, low-latency presentation and local frame and controller timing summaries.
+
+- **Live rink: penalties, the penalty box and offside.** The runtime now reports every penalty with the player, his number, what it was for and the minutes; who sits in the penalty box and how long he has left; a delayed offside; a goalie pulled for an extra skater; and which dot is the goalie. Read from the game's own event log and player variables (`documents/live-rink.md`). Needs the server update that accepts the new fields first.
+- Live rink, online: with two players of a team in the penalty box (5 on 3), or one of each team, all of them now leave the ice, not just one.
+
+## 0.4.20 — Show NHL 17 on Discord with CrossCrease
+
+- Discord shows the game cover, CrossCrease badge, 'Plays on CrossCrease' and elapsed time. This is on by default after updating when Discord Desktop is running and activity sharing is allowed. To opt out for this game, set General.crosscrease_discord_presence to false in user/config.json while the game is closed.
+- The runtime log is now nhl17_log.txt and includes CPU and GPU details. Launch and runtime logs hide personal paths.
+
+## 0.4.20-intel.amd.cpu.1 - Intel and AMD online sync test
+
+- Both players should select this test runtime and turn off the game update. Match synchronization still needs a two-PC test.
+## 0.4.19 — Less input lag, look for a match in F3, every stat on the live rink
+
+- **F3 panel: look for a match and chat with anyone.** The CrossCreaseNet friends panel is updated to 0.2.0: "Look for a match" posts that you want an Online Versus game, everyone's panel lists the posts with a Play button, and the poster gets Accept/Decline; you can also message players who are not your friends, with a setting to turn that off (on by default). Also fixes the game closing when "Make a sign-in code" or "Disconnect Discord" was clicked in the account page (panel f758d34). Checked on 1.00 with two clients against a local server and test ID service: chat both ways, the setting and the sign-in code without a crash, a post and Play arriving as Accept/Decline.
+- **Live rink: every team stat, power plays and delayed penalties.** The runtime now reads the game's own named stat variables instead of the scoreboard bindings, so passing, time on attack and the power-play values are there without anyone opening the pause screen. New in the reports: short-handed goals, power-play time, breakaways and breakaway goals, `delayed` (a delayed penalty is waiting against that team) and `powerPlay` (that team is on a power play). Goals now come from the score going up (the puck-in-net guess only runs while the score is not found), which side each team defends comes from the game itself, no players are sent during intermissions, a pulled goalie and the extra attacker are shown correctly, and in online games the player in the penalty box no longer stays on the ice as a frozen dot (online his slot stays where the penalty was called; the runtime leaves out the short-handed team's skater who stands still the longest while play goes on, at most one per team). Found and checked on 1.00 (CPU game against the pause screen and the box score, then a two-client online match); the 1.08 address is a static match, not yet checked in a running game. `CROSSCREASE_LIVE_DUMP=<file>` writes every report as a JSON line for tests. Needs the server update that accepts the new stats first.
+- **Less input lag.** A finished frame no longer waits for the next emulated vblank before it is shown. By default (`paced`) the runtime presents each frame at a steady point just after the host GPU has finished drawing most frames (the 95th percentile of recent GPU-done times after the vblank), so frames stay evenly spaced; the game still sees the flip at the vblank, so its timing is unchanged. Measured on NHL 17 1.00 (pad pipe, RTX 5090, 240 Hz): in 30 fps menus the runtime's part from the game handing over a frame to the frame on screen went from about 34 ms to under 10 ms. In 60 fps play NHL 17's frames finish only 1–5 ms before the next vblank (drawn p50 about 12 ms, p95 about 16 ms after it), so `paced` gains little there; `SHADPS4_PRESENT_TIMING=ready` presents each frame as soon as it is handed over and saves about 4–5 ms more, with less even frame spacing. `vblank` restores the old timing. The pad pipe command `present <vblank|ready|paced>` switches it while the game runs.
+- **Less stick lag with real controllers.** Every stick change from a real pad was queued as its own pad state, so while a stick moved (hundreds of changes a second) the 64-state queue stayed full and the game, which reads at most 16 states 30 times a second, oldest first, got states up to 48 changes behind. The runtime now queues at most one state per 4 ms, like a PS4 pad's 250 Hz reports; a sooner change replaces the newest queued state unless it changes a button, so no press is lost. Measured in an NHL 17 1.00 match with stick movement sent as SDL gamepad events: states left in the queue after each game read went from 48 to 0; with a real DualSense the newest stick state the game got went from up to 107 ms old to at most ~8 ms, and press to screen went from 59 to 36 ms (median) and 117 to 50 ms (p90). Right-stick dekes timed to the first visible change on screen: 115 to 79 ms (mean) while the other stick moves. `SHADPS4_PAD_QUEUE=flood` or the pad pipe command `padqueue flood|coalesce` switches back for comparison.
+- Input latency probe for developers: `SHADPS4_LOG_INPUT_LATENCY=1` logs, for every pad press, how long each stage took (pad to game read, game read to frame, frame to GPU ready, ready to presented, presented to on screen via Vulkan present wait), a median/p90 summary every 16 presses, how the game reads the pad (including how old the newest state it gets is), and frame pacing. New pad pipe commands for tests: `sdlbutton`/`sdlstick` send events through the real-controller (SDL) path, and `pad2 connect` plugs in a second player. `tools/latency/deke_measure.ps1` times stick presses to the first visible change on screen.
+
+## 0.4.18 — Fix for streaks from players' hair and beards
+
+- Fixed dark streaks from players' hair and beards across helmets, visors and faces, seen most in replays and close-ups. The game reads GPU results back on the CPU, and the runtime served those reads from stale memory (readback mode Relaxed). NHL 17 now runs with Precise readbacks; the start program and the default config set it, so existing players get it too. Checked on 1.00: the same match streaked with Relaxed and was clean with Precise; gameplay stayed at 60 fps.
+- Fixed a race where a memory readback could write old GPU data over memory the game had just written. Readback snapshots are now written on the GPU thread, and only to pages that no other fault has served since (the same fix as NHL 20 runtime report #42; checked on NHL 17 1.00).
+- The game window is now named `CrossCrease/<game> v.<runtime version> | <title ID> - <game title> <<game version>>`, for example `CrossCrease/nhl17 v.0.4.17 | CUSA04326 - NHL™ 17 <01.00>`.
+- The taskbar shows the game's own icon instead of the shadPS4 logo.
+
+## 0.4.17 — Friends panel (F3): CrossCreaseNet friends, chat and challenges
+
+- Friends panel (CrossCreaseNet ef75b29, the panel NHL 27 / Faceoff 0.60.0 uses): "NHL 17 players" on top of the
+  friends list opens every NHL 17 player on CrossCreaseNet (online first), each with Add.
+- Friends panel (CrossCreaseNet e97b721): Join with Discord / Sign in with Discord (in the web browser); Connect Discord under Your ID.
+- Friends panel (CrossCreaseNet 7e8444b): join CrossCreaseNet in one click (a name, no password); sign in with a one-time code from another PC; Your ID (person icon) makes codes and adds or changes the password.
+- Security review: the friends panel (CrossCreaseNet a302af5) asks for a one-time ticket for this game account only; a wrong PC clock no longer signs the player out.
+- Friends panel (F3): **Join CrossCreaseNet** for players without a CrossCrease ID: create one (name and password) or sign in, right in the panel; a PC that already has an ID (from the launcher or another game) links on its own.
+- **CrossCrease friends panel (F3).** The friends panel every CrossCrease game uses (shared
+  `externals/friends-panel`): friends across NHL 17, NHL 20 and NHL 27 under one CrossCrease ID,
+  which game each friend plays and under which name, chat, friend requests, and Online Versus
+  challenges between friends in the same game and version (the server then pairs only the two of
+  them). A PC that has a CrossCrease ID (made in the launcher, another game or the panel)
+  links the NHL 17 account on its own after sign-in, through the panel and the server's `link`; a sign-in
+  ticket in `CROSSCREASE_ID_TICKET` is also passed on.
+- **F3 opens the friends panel; the emulator settings moved to F2.** Saved `global.ini` files with
+  the old keys are swapped once.
+- Sharp overlay text: ImGui fonts use FreeType with light hinting.
+- Pad pipe: `key`, `mouse` and `text` commands (keyboard, mouse and typing for test automation).
+
+## 0.4.16 — Watch online games live on crosscrease.com
+
+- **Live rink (CrossCrease live).** During an online game on a CrossCrease server, the runtime sends
+  where the puck and the players are, the clock, the period, goals and the team stats to the server,
+  so crosscrease.com can show the game live. Works with NHL 17 1.00 and 1.08. Research notes: `documents/live-rink.md`.
+
+## 0.4.15 — Fix for the game closing without a real crash
+
+- Fix (report #11): the game closed with "Unhandled Exception code 0x6bf" although nothing had
+  gone wrong. The emulator's crash handler sees every Windows exception first, including
+  software exceptions that Windows DLLs raise and catch themselves (here an RPC call failure),
+  and shut the game down on them. Only hardware faults are now treated as a crash at that
+  point; other exceptions go on to their normal handlers, and a crash report is written only
+  if none of them takes the exception.
+
+## 0.4.14 — Fix for a graphics crash in menus
+
+- Fix (reports #6, #8): "Device lost during submit" crashes on NVIDIA cards in menus. Image copies
+  made when the emulator enlarges a cached texture (more layers or mip levels, or a different
+  size at the same address) could reach past the end of the source or destination image. Vulkan
+  leaves such copies undefined and an NVIDIA driver can drop the GPU over them. The copies are now
+  limited to what both images hold (`CopyImage`, `CopyMip`, `ResolveImage`). The crash was not
+  reproduced here, so this is the likely cause, not a confirmed one.
+- When the graphics device is lost, the log now records the driver's fault report
+  (`VK_EXT_device_fault`, where the driver offers it) and the GPU memory in use, so the next
+  report of this kind shows what failed.
+
+## 0.4.13 — Fix for a crash while taking a shot
+
+- README: a launcher download link at the top, and the list of playable online modes. Each release now
+  also carries the current launcher (`crosscrease-launcher-windows-x64.zip`), attached by the launcher's
+  `publish_to_games.ps1`.
+- Fix (report #7): a crash while taking a shot (access violation in a "General Job" thread). The
+  game looks up a player slot, gets "no player" (-1) back and uses it without checking. A new entry
+  in `patches/nhl17-compat.xml` (1.00 and 1.08) adds the missing check and takes the game's own
+  "no player" path. Checked against both eboots; the crash itself was not reproduced here, and this release was
+  not tested in a match before publishing.
+- The compatibility patch now also loads for the base game (1.00, the version most players use).
+  Before, it was left out with `-BaseOnly`. Its earlier entries are 1.08-only and still apply
+  only to 1.08.
+- The feed (`crosscrease-nhl17-feed.json`) lists what the last releases changed (`changes`: the
+  version and summary of each `CHANGELOG.md` release heading). Launcher 0.12.0 and newer show the
+  ones a player is missing when they press Play on an older runtime.
+
+## 0.4.12 — Fix for a freeze in matches, clearer start-up errors
+
+- Fix (reports #3 and #4): a possible freeze in matches with threaded command recording (new in 0.4.11).
+  The present thread could queue a frame's present while that frame's drawing was still waiting
+  in the recording thread, and then hold the graphics-queue lock that the recording thread
+  needs to submit the drawing. The present thread now waits, without holding any lock, until
+  the frame's drawing has been submitted.
+  Checked in a Play Now match on the NVIDIA test PC (intro, three minutes of play with a goal
+  and replay, 60 fps, no stall). The freeze itself was never reproduced here, so whether this
+  removes it will show in players' reports.
+- Diagnostics (reports #2 and #3): the log file is written to disk once a second. Before, it
+  was only written in 4 KB blocks, so when the game hung or was closed from Windows'
+  "not responding" prompt, the last lines (the ones that show where it stopped) were lost.
+- When Windows has too little memory left to start the game (RAM plus page file; the game
+  commits about 8.3 GB at start), a message now says so and what to do (close programs, let
+  Windows manage the page file) instead of the game ending with a bare assertion (report #5).
+
 ## 0.4.11 — Lighter graphics work for slower PCs, 720p option
 
 - Graphics option for slower graphics cards: `-Resolution 720p` (new in-memory patch

@@ -416,12 +416,30 @@ void Runtime::CopyImage(VideoCore::Image* src, VideoCore::Image* dst) {
     const bool is_3d_to_2d = src_is_3d && dst_is_2d;
     const bool is_same_type = !is_2d_to_3d && !is_3d_to_2d;
 
+    const auto src_block = vk::blockExtent(src->info.pixel_format);
+    const auto dst_block = vk::blockExtent(dst->info.pixel_format);
+    const auto copy_texels = [](u32 src_texels, u32 src_block_dim, u32 dst_texels,
+                                u32 dst_block_dim) {
+        const u32 src_blocks = (src_texels + src_block_dim - 1) / src_block_dim;
+        const u32 dst_blocks = (dst_texels + dst_block_dim - 1) / dst_block_dim;
+        return std::min(std::min(src_blocks, dst_blocks) * src_block_dim, src_texels);
+    };
+
     for (u32 mip = 0; mip < num_mips; ++mip) {
-        const u32 mip_w = std::max(base_width >> mip, 1u);
-        const u32 mip_h = std::max(base_height >> mip, 1u);
+        const u32 mip_w = copy_texels(std::max(base_width >> mip, 1u), src_block[0],
+                                      std::max(dst->info.size.width >> mip, 1u), dst_block[0]);
+        const u32 mip_h = copy_texels(std::max(base_height >> mip, 1u), src_block[1],
+                                      std::max(dst->info.size.height >> mip, 1u), dst_block[1]);
+        const u32 src_mip_d = std::max(src->info.size.depth >> mip, 1u);
+        const u32 dst_mip_d = std::max(dst->info.size.depth >> mip, 1u);
         const u32 mip_d = std::max(base_depth >> mip, 1u);
 
-        const auto [src_layers, dst_layers] = SanitizeCopyLayers(src->info, dst->info, mip_d);
+        auto [src_layers, dst_layers] = SanitizeCopyLayers(src->info, dst->info, mip_d);
+        if (is_2d_to_3d) {
+            src_layers = std::min<u32>(src->info.resources.layers, dst_mip_d);
+        } else if (is_3d_to_2d) {
+            dst_layers = std::min<u32>(dst->info.resources.layers, src_mip_d);
+        }
 
         vk::ImageCopy region{};
         region.srcSubresource.aspectMask = src_aspect;
@@ -437,7 +455,7 @@ void Runtime::CopyImage(VideoCore::Image* src, VideoCore::Image* dst) {
                 // 3D images must use layerCount=1
                 region.srcSubresource.layerCount = 1;
                 region.dstSubresource.layerCount = 1;
-                region.extent = vk::Extent3D(mip_w, mip_h, mip_d);
+                region.extent = vk::Extent3D(mip_w, mip_h, std::min(src_mip_d, dst_mip_d));
             } else {
                 // Array images
                 const u32 copy_layers = std::min(src_layers, dst_layers);
@@ -564,8 +582,21 @@ void Runtime::CopyMip(VideoCore::Image* src, VideoCore::Image* dst, u32 mip, u32
     ASSERT(mip_block_h == (src->info.size.height >> src_dim));
     ASSERT(mip_block_p == (src->info.pitch >> src_dim));
 
-    const auto [src_layers, dst_layers] =
+    auto [src_layers, dst_layers] =
         SanitizeCopyLayers(src->info, dst->info, src->info.size.depth);
+    if (ConvertImageType(dst->info.type) == vk::ImageType::e2D) {
+        if (slice >= dst->info.resources.layers || mip >= dst->info.resources.levels) {
+            LOG_WARNING(Render_Vulkan, "Skipping mip copy outside destination: mip {} slice {}",
+                        mip, slice);
+            return;
+        }
+        const u32 dst_room = dst->info.resources.layers - slice;
+        if (src_layers == dst_layers) {
+            src_layers = dst_layers = std::min(src_layers, dst_room);
+        } else {
+            dst_layers = std::min(dst_layers, dst_room);
+        }
+    }
 
     const vk::ImageCopy image_copy{
         .srcSubresource{
@@ -700,7 +731,20 @@ void Runtime::ResolveImage(VideoCore::Image* src, VideoCore::Image* dst,
     }
 
     const auto cmdbuf = scheduler.CommandBuffer();
-    const auto [src_layers, dst_layers] = SanitizeCopyLayers(src->info, dst->info, 1);
+    const auto [sanitized_src_layers, sanitized_dst_layers] =
+        SanitizeCopyLayers(src->info, dst->info, 1);
+    const u32 src_base = src_range.base.layer;
+    const u32 dst_base = dst_range.base.layer;
+    if (src_base >= sanitized_src_layers || dst_base >= sanitized_dst_layers) {
+        LOG_WARNING(Render_Vulkan, "Skipping resolve outside image layers: src {} dst {}",
+                    src_base, dst_base);
+        return;
+    }
+    const u32 src_layers =
+        std::min(sanitized_src_layers - src_base, sanitized_dst_layers - dst_base);
+    const u32 dst_layers = src_layers;
+    const vk::Extent3D resolve_extent{std::min(src->info.size.width, dst->info.size.width),
+                                      std::min(src->info.size.height, dst->info.size.height), 1};
     if (!needs_resolve) {
         const vk::ImageCopy region = {
             .srcSubresource{
@@ -717,7 +761,7 @@ void Runtime::ResolveImage(VideoCore::Image* src, VideoCore::Image* dst,
                 .layerCount = dst_layers,
             },
             .dstOffset = {0, 0, 0},
-            .extent = {src->info.size.width, src->info.size.height, 1},
+            .extent = resolve_extent,
         };
         cmdbuf.copyImage(src->GetImage(), vk::ImageLayout::eTransferSrcOptimal, dst->GetImage(),
                          vk::ImageLayout::eTransferDstOptimal, region);
@@ -737,7 +781,7 @@ void Runtime::ResolveImage(VideoCore::Image* src, VideoCore::Image* dst,
                 .layerCount = dst_layers,
             },
             .dstOffset = {0, 0, 0},
-            .extent = {src->info.size.width, src->info.size.height, 1},
+            .extent = resolve_extent,
         };
         cmdbuf.resolveImage(src->GetImage(), vk::ImageLayout::eTransferSrcOptimal, dst->GetImage(),
                             vk::ImageLayout::eTransferDstOptimal, region);

@@ -22,8 +22,8 @@ void WriteCrashReport(std::string_view kind, std::string_view code, std::string_
         std::ofstream file(FS::GetUserPath(FS::PathType::LogDir) / "crash.txt",
                            std::ios::binary | std::ios::trunc);
         file << fmt::format("format=1\nkind={}\ncode={}\naddress={}\ntime={:%Y-%m-%dT%H:%M:%SZ}\n"
-                            "version={} {}\nlog=shad_log.txt\n",
-                            kind, code, where, now, g_version, g_scm_desc);
+                            "version={} {}\nlog={}\n",
+                            kind, code, where, now, g_version, g_scm_desc, FS::LOG_FILE);
     } catch (...) {
     }
 }

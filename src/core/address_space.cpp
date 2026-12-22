@@ -201,7 +201,29 @@ struct AddressSpace::Impl {
                                             PAGE_EXECUTE_READWRITE, SEC_COMMIT, BackingSize,
                                             nullptr, nullptr, 0);
 
-        ASSERT_MSG(backing_handle, "{}", Common::GetLastErrorMsg());
+        if (!backing_handle) {
+            const DWORD error = GetLastError();
+            const std::string error_msg = Common::GetLastErrorMsg();
+            if (error == ERROR_NO_SYSTEM_RESOURCES || error == ERROR_COMMITMENT_LIMIT ||
+                error == ERROR_NOT_ENOUGH_MEMORY) {
+                // The game's memory is committed up front, so this fails when Windows' commit
+                // limit (RAM plus page file) is nearly used up. Tell the player what to do
+                // instead of ending with a bare assertion.
+                const std::string text = fmt::format(
+                    "NHL 17 could not start: Windows does not have enough memory left for it.\n\n"
+                    "The game needs about {:.1f} GB of memory (RAM plus page file).\n\n"
+                    "- Close other programs, and wait a moment if a game window that froze is "
+                    "still closing.\n"
+                    "- Let Windows manage the page file size: Settings > System > About > "
+                    "Advanced system settings > Performance Settings > Advanced > Virtual "
+                    "memory > \"Automatically manage paging file size\".\n\n"
+                    "Then press Play again.",
+                    static_cast<double>(BackingSize) / (1024.0 * 1024.0 * 1024.0));
+                MessageBoxA(nullptr, text.c_str(), "CrossCrease NHL 17",
+                            MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
+            }
+            ASSERT_MSG(false, "{}", error_msg);
+        }
         // Allocate a virtual memory for the backing file map as placeholder
         backing_base = static_cast<u8*>(VirtualAlloc2(process, nullptr, BackingSize,
                                                       MEM_RESERVE | MEM_RESERVE_PLACEHOLDER,

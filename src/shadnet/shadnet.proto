@@ -22,6 +22,8 @@ message LoginRequest {
     string title_id    = 4;  // running title serial (param.sfo TITLE_ID), for presence gameTitleInfo
     string title_name  = 5;  // running title name (param.sfo TITLE)
     bool appear_offline = 6; // user's Appear-Offline preference (handled as offline by others)
+    string crosscrease_ticket = 7; // CrossCrease servers: links this account to the player's CrossCrease ID
+    string app_version = 8;        // running game version (param.sfo APP_VER), for friends' status
 }
 
 // Mid-session Appear-Offline toggle.

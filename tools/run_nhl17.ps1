@@ -20,6 +20,10 @@ param(
     # it (720p for slower graphics cards).
     [ValidateSet('720p', '900p', '1080p', '1440p')][string]$Resolution = '900p',
     # Emulated display refresh. 120 lets offline gameplay run at 120 fps; online matches stay near 60.
+    [ValidateSet('default', 'off', 'fsr', 'sharp')][string]$Scaling = 'default',
+    [ValidateSet('paced', 'ready')][string]$Presentation,
+    [switch]$RecoverLateFlips,
+    [switch]$TimingLog,
     [ValidateSet(60, 120)][int]$FrameRate = 60
 )
 $ErrorActionPreference = 'Stop'
@@ -72,20 +76,27 @@ if ($DataDirectory) {
 New-Item -ItemType Directory -Path $artifacts -Force | Out-Null
 $configPath = Join-Path $userPath 'config.json'
 $config = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
+# Precise readbacks, as the start program sets: Relaxed served the game stale GPU results (head streaks).
+$config.GPU.readbacks_mode = 2
 $config.GPU.readback_linear_images_enabled = $true
 $config.GPU.vblank_frequency = $FrameRate
+if ($Scaling -ne 'default') {
+    $config.GPU.fsr_enabled = $Scaling -ne 'off'
+    $config.GPU.rcas_enabled = $Scaling -eq 'sharp'
+    if ($Scaling -eq 'sharp') { $config.GPU.rcas_attenuation = 867 }
+}
 $config.Vulkan.vkvalidation_enabled = [bool]$Validation
 $config.Vulkan.vkvalidation_sync_enabled = [bool]$Validation
-$config.Log.filter = if ($LogFilter) { $LogFilter } elseif ($ProfileScopes) { '*:warning Lib.VideoOut:info Render:info Render.Vulkan:info' } elseif ($FrameStats) { '*:warning Lib.VideoOut:info' } else { '*:warning' }
+$config.Log.filter = if ($LogFilter) { $LogFilter } elseif ($TimingLog) { '*:warning Lib.VideoOut:info Debug:info' } elseif ($ProfileScopes) { '*:warning Lib.VideoOut:info Render:info Render.Vulkan:info' } elseif ($FrameStats) { '*:warning Lib.VideoOut:info' } else { '*:warning' }
 $config | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $configPath
 $arguments = '--show-fps -g "' + $gamePath + '"'
 if ($BaseOnly) { $arguments += ' --ignore-game-patch' }
-# shadPS4 takes one patch file. The CrossCrease compatibility patch (update 1.08 only) and the
-# resolution patch (1.00 and 1.08) are combined with the requested patch file, for example the
-# server trust patch.
+# shadPS4 takes one patch file. The CrossCrease compatibility patch and the resolution patch
+# (each with entries for 1.00 and 1.08; the runtime applies those matching the game version) are
+# combined with the requested patch file, for example the server trust patch.
 $patchFiles = @()
 $compatibilityPatch = Join-Path $PSScriptRoot '..\patches\nhl17-compat.xml'
-if (-not $BaseOnly -and (Test-Path -LiteralPath $compatibilityPatch)) { $patchFiles += (Resolve-Path -LiteralPath $compatibilityPatch).Path }
+if (Test-Path -LiteralPath $compatibilityPatch) { $patchFiles += (Resolve-Path -LiteralPath $compatibilityPatch).Path }
 if ($Resolution -ne '900p') {
     $patchFiles += (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..\patches\nhl17-resolution-$Resolution.xml")).Path
 }
@@ -128,6 +139,12 @@ if ($Validation) {
 if ($DisableOverlays) {
     $values.VK_LOADER_LAYERS_DISABLE = '~implicit~'
 }
+if ($Presentation) { $values.SHADPS4_PRESENT_TIMING = $Presentation.ToLowerInvariant() }
+if ($RecoverLateFlips -and $FrameRate -eq 120) { $values.SHADPS4_RECOVER_LATE_FLIPS = '1' }
+if ($TimingLog) {
+    $values.SHADPS4_LOG_FRAME_STATS = '1'
+    $values.SHADPS4_LOG_INPUT_LATENCY = '1'
+}
 $original = @{}
 try {
     foreach ($name in $values.Keys) {
@@ -142,10 +159,8 @@ try {
     [ordered]@{
         ProcessId = $process.Id
         StartedUtc = $process.StartTime.ToUniversalTime().ToString('o')
-        Executable = $exe
+        Executable = [IO.Path]::GetFileName($exe)
         ExecutableSha256 = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
-        Game = $gamePath
-        Arguments = $arguments
         Validation = [bool]$Validation
         FrameStats = [bool]($FrameStats -or $ProfileScopes)
         ProfileScopes = [bool]$ProfileScopes
@@ -159,9 +174,7 @@ try {
         InternalWidth = $config.GPU.internal_screen_width
         InternalHeight = $config.GPU.internal_screen_height
         PresentMode = $config.GPU.present_mode
-        NetworkCaptureDirectory = $values.SHADPS4_NET_CAPTURE_DIR
-        NetworkHostOverridesJson = $values.SHADPS4_NET_HOST_OVERRIDES_JSON
-        PatchFile = $resolvedPatchFile
+        PatchEnabled = [bool]$resolvedPatchFile
     } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $artifacts "$Label.run.json")
     [pscustomobject]@{ ProcessId = $process.Id; Label = $Label; Validation = [bool]$Validation }
 } finally {
