@@ -13,6 +13,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 - Invite a friend to Custom Match through CrossCreaseNet in NHL 17 1.00.
 
+- Prevent light L2 and R2 movements from briefly registering a press below the trigger threshold. Reduce temporary allocations when processing controller bindings.
+
 ## 0.4.21 — Smoother match scenes, faster texture loading and F8 faceoff reports
 
 - NHL 17 1.00 now targets 60 fps for match intros, replays and stoppages at 60 Hz. In paced and ready modes, a short recovery window lets slightly late cinematic frames finish.
