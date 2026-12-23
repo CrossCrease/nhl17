@@ -49,7 +49,7 @@ public:
     void Draw() override;
     bool ShouldKeepDrawing() override {
         std::lock_guard lock(g_mutex);
-        return !g_prompts.empty();
+        return !g_prompts.empty() || g_capture_held;
     }
 };
 
@@ -110,7 +110,25 @@ void SetFocused(bool focused) {
     if (focused && !g_capture_held) {
         ImGui::Core::AcquireGamepadInputCapture();
         g_capture_held = true;
-    } else if (!focused && g_capture_held) {
+    }
+}
+
+bool AnyButtonDown() {
+    for (int key = ImGuiKey_GamepadStart; key <= ImGuiKey_GamepadR3; ++key) {
+        if (ImGui::IsKeyDown(static_cast<ImGuiKey>(key))) {
+            return true;
+        }
+    }
+    return ImGui::IsKeyDown(ImGuiKey_Enter) || ImGui::IsKeyDown(ImGuiKey_KeypadEnter) ||
+           ImGui::IsKeyDown(ImGuiKey_Space) || ImGui::IsKeyDown(ImGuiKey_Escape);
+}
+
+// The press that answers or leaves the prompt is still down when the prompt loses focus. Handing
+// the controller back at that moment gives the game the same press: accepting an invitation inside
+// Hockey Ultimate Team also opened the tile under the cursor, and the join never started. So the
+// game gets the controller back only once every button is up.
+void ReleaseCaptureWhenIdle() {
+    if (!g_focused && g_capture_held && !AnyButtonDown()) {
         ImGui::Core::ReleaseGamepadInputCapture();
         g_capture_held = false;
     }
@@ -142,10 +160,16 @@ void Register() {
 
 void Unregister() {
     SetFocused(false);
+    if (g_capture_held) {
+        ImGui::Core::ReleaseGamepadInputCapture();
+        g_capture_held = false;
+    }
     ImGui::Layer::RemoveLayer(&g_layer);
 }
 
 void InvitationPromptUI::Draw() {
+    ReleaseCaptureWhenIdle();
+
     std::vector<Prompt> snapshot;
     {
         std::lock_guard lock(g_mutex);

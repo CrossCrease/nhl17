@@ -4,6 +4,9 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- Accepting or leaving an invitation with the controller no longer passes the same button press to the game.
+  Inside Hockey Ultimate Team it opened the selected tile and the game stayed on "Joining invite".
+
 - The invitation window of Play a Friend no longer draws the message over its buttons, and an incoming
   invitation shows its whole hint on small windows.
 
