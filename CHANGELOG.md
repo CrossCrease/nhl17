@@ -8,6 +8,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
   Before, there was a block of coloured noise or nothing at all. The game draws these logos on the graphics card and saves them
   as temporary files, but the runtime never passed the finished picture back to the game. Broken files from earlier sessions are
   cleared at the next start.
+- Going online again after a lost connection works without restarting the game. The game unloads its sign-in module after each
+  sign-in and loads it again for the next one; the runtime ignored the unload, so the second sign-in hung on "Online Versus".
 
 - Closing the on-screen keyboard with the controller no longer passes the same button press to the game. In Hockey Ultimate Team,
   Cross on "Done" opened the keyboard again at once, and Circle also left the screen behind it.
