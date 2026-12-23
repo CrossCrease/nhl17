@@ -171,6 +171,19 @@ const u8* MemoryManager::GetBackingPointer(VAddr address, u64 size) {
     return entry && *entry ? *entry + offset_in_page : nullptr;
 }
 
+s32 MemoryManager::GetBackingMemoryType(VAddr address) {
+    std::shared_lock lk{mutex};
+    if (!IsValidMapping(address)) {
+        return -1;
+    }
+    const auto& vma = FindVMA(address)->second;
+    if (vma.type != VMAType::Direct || vma.phys_areas.empty()) {
+        return -1;
+    }
+    const auto it = std::prev(vma.phys_areas.upper_bound(address - vma.base));
+    return it->second.memory_type;
+}
+
 bool MemoryManager::TryWriteBacking(void* address, const void* data, u64 size) {
     const VAddr virtual_addr = std::bit_cast<VAddr>(address);
     std::shared_lock lk{mutex};

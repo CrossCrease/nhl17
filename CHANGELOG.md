@@ -4,6 +4,11 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- Club logos now show in the TV-style banners of EASHL club matches: the intro, the player banners and the end of the game.
+  Before, there was a block of coloured noise or nothing at all. The game draws these logos on the graphics card and saves them
+  as temporary files, but the runtime never passed the finished picture back to the game. Broken files from earlier sessions are
+  cleared at the next start.
+
 - Closing the on-screen keyboard with the controller no longer passes the same button press to the game. In Hockey Ultimate Team,
   Cross on "Done" opened the keyboard again at once, and Circle also left the screen behind it.
 
