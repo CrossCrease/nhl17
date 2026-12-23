@@ -19,7 +19,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 - NHL 17 with update 1.08 now gets what 1.00 already had: 60 fps for match intros, replays and stoppages at 60 Hz, and consistent vector math on Windows for online play.
 
 - Fixed menu letters that were sometimes garbled or missing, for example in the Online Versus and Shootout hubs.
-  The game writes letters into a text texture while the runtime uploads it, and such a write could be lost for good.
+  The game writes letters into a text texture while the runtime uploads it, and such a write could be lost for good. Writes just before
+  the upload are caught now too.
 
 - Both 120 fps modes target full refresh in menus and real-time cutscenes. Limit late-frame recovery to the first third of a refresh to reduce closely spaced frames.
 - Reuse texture view information for unchanged image descriptors.
