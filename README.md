@@ -6,6 +6,29 @@ SPDX-License-Identifier: GPL-2.0-or-later
 
 # CrossCrease NHL 17
 
+### CrossCreaseNet team challenges (development branch)
+
+On base game 1.00, open **F3**, hover over a friend and choose **VS**.
+When both players and the dedicated server support team challenges, choose
+**Online Team Play** or **EASHL Drop-In**. After acceptance, both players
+close F3 and follow the on-screen search prompt. The OTP menu calls the
+button **Ranked OTP Quick Match**, but these invited games are unranked.
+For Drop-In choose **Play Drop-In**, **Solo Quick Match** and a position.
+Use **Cancel** in F3 to withdraw. The two friends play opposing sides.
+
+For four players, challenge the other captain to **Online Team Play 2v2**
+or **EASHL Drop-In 2v2**. After acceptance, each captain chooses **Invite
+teammate** in F3. Wait for **4/4 ready**. Everyone closes F3 and searches
+individually using the quick match option above. In OTP, choose the same
+side as your teammate. In Drop-In, pick different positions on your team
+and at most one goalie per side. The captains ready up after position selection.
+If someone declines or cancels, stop searching and send a new challenge.
+
+If two teammates pick goalie, NHL 17 shows **Could not find opponent**.
+Check F3. If the card still says **4/4 ready**, everyone can press **Back**,
+open **Solo Quick Match** again and choose compatible positions. You can
+keep the same invite.
+
 ### Faceoff diagnostics on Windows (0.4.21)
 
 For NHL 17 CUSA04326 01.00, install the same update through the CrossCrease launcher on both PCs. Press **F8 once at the main menu** on each PC and acknowledge the confirmation. Start one Online Versus match. If the opening faceoff repeats, allow two drops in that match. Otherwise play through the first stoppage. Close NHL 17 normally. Choose **Yes** to run the CPU test and save a local JSON file. Keep the two files from that same match together. No automatic upload occurs.
