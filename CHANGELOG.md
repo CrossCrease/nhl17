@@ -12,6 +12,21 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 - Closing the on-screen keyboard with the controller no longer passes the same button press to the game. In Hockey Ultimate Team,
   Cross on "Done" opened the keyboard again at once, and Circle also left the screen behind it.
 
+- Accepting or leaving an invitation with the controller no longer passes the same button press to the game.
+  Inside Hockey Ultimate Team it opened the selected tile and the game stayed on "Joining invite".
+
+- The invitation window of Play a Friend no longer draws the message over its buttons, and an incoming
+  invitation shows its whole hint on small windows.
+
+- Join a custom match from the main menu with one acceptance in CrossCreaseNet.
+
+- Accept a custom invite from any Online Versus hub tile.
+- Show a confirmed forfeit win when an opponent quits during Online Versus, Online Shootout, HUT Online Seasons and Playoffs, Draft Champions or HUT Competitive Seasons. Keep the connection message for disconnects.
+
+- Let the host set Custom Match rules. Guests can accept and search from the Online Versus hub with a compatible CrossCrease server.
+
+- Invite a friend to Custom Match through CrossCreaseNet in NHL 17 1.00 and 1.08.
+
 - NHL 17 with update 1.08 now gets what 1.00 already had: 60 fps for match intros, replays and stoppages at 60 Hz, and consistent vector math on Windows for online play.
 
 - Fixed menu letters that were sometimes garbled or missing, for example in the Online Versus and Shootout hubs.

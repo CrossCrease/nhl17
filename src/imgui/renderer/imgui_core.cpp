@@ -267,6 +267,7 @@ ImGuiID NewFrame(bool is_reusing_frame) {
         auto& io = GetIO();
         const float font_scale = io.FontGlobalScale;
         io.FontGlobalScale = 1.0f;
+        CrossCreaseFriends::DrawForfeitWin(io.DisplaySize.x, io.DisplaySize.y);
         CrossCrease::FriendsPanel::Draw(io.DisplaySize.x, io.DisplaySize.y, 0.0f);
         io.FontGlobalScale = font_scale;
     }

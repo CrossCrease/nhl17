@@ -41,6 +41,29 @@ CrossCrease NHL 17 is the runtime that lets you play **NHL 17 (PlayStation 4)** 
 
 This is **not** an official shadPS4 release. Please report problems with this build to CrossCrease, not to the shadPS4 project. The original shadPS4 README is kept in [README.shadPS4.md](README.shadPS4.md).
 
+## Custom Match invites (1.00)
+
+Press F3 and open a friend's **VS** menu, or right-click their name and
+choose **Invite to play**. Select **Custom Match**. Both players need a
+compatible CrossCreaseNet version and server.
+
+- **Host** — Open Online Versus > Custom Matchmaking. Choose Unranked,
+  set the rules, wait for acceptance, then search.
+- **Guest** — On 1.00, pick **Accept & search** in CrossCreaseNet from the
+  main menu or the Online Versus hub. Leave the controls idle while the game
+  opens Online Versus and searches for your host. Your reserved match is
+  unranked and uses the host's rules. If you accepted from another screen,
+  use Ranked Quick Match while the invitation remains active.
+
+Both players still choose their teams. Cancel the in-game search before
+cancelling the invite.
+
+If your opponent quits during play, the server awards a 1-0 forfeit win.
+CrossCrease displays the award over the game's connection dialog. Press X
+to continue. The box score still shows the goals scored on the ice.
+Unranked matches leave the standings unchanged. A dropped connection
+does not award a forfeit win.
+
 ## Playing
 
 ### Download
