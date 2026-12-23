@@ -4,6 +4,9 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- Closing the on-screen keyboard with the controller no longer passes the same button press to the game. In Hockey Ultimate Team,
+  Cross on "Done" opened the keyboard again at once, and Circle also left the screen behind it.
+
 - Invite CrossCreaseNet players who are not your friends: VS and Invite show for every available player in the F3 player list and search, and the dressing room picker lists them after your friends. Turn it off under Your ID in F3. Needs a compatible ID service and game server.
 
 - Show Unranked in the Play With Friends settings (1.00 and 1.08). Retry compressed file overlays with zlib when the first encoding exceeds the original space.
