@@ -28,6 +28,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 - Developer tool: `tools/run_nhl17_server.ps1 -BaseOnly` starts the base game (1.00) against a
   test server, so online modes can be tested on 1.00, the version most players run.
+- Fixed menu letters that were sometimes garbled or missing, for example in the Online Versus and Shootout hubs.
+  The game writes letters into a text texture while the runtime uploads it, and such a write could be lost for good.
 
 - Both 120 fps modes target full refresh in menus and real-time cutscenes. Limit late-frame recovery to the first third of a refresh to reduce closely spaced frames.
 - Reuse texture view information for unchanged image descriptors.
