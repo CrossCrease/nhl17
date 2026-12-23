@@ -33,7 +33,7 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 - Fixed menu letters that were sometimes garbled or missing, for example in the Online Versus and Shootout hubs.
   The game writes letters into a text texture while the runtime uploads it, and such a write could be lost for good. Writes just before
-  the upload are caught now too.
+  the upload are caught now too. The same now goes for textures whose smaller sizes are merged right after the upload.
 
 - Both 120 fps modes target full refresh in menus and real-time cutscenes. Limit late-frame recovery to the first third of a refresh to reduce closely spaced frames.
 - Reuse texture view information for unchanged image descriptors.
