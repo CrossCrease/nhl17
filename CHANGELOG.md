@@ -4,6 +4,9 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- Closing the on-screen keyboard with the controller no longer passes the same button press to the game. In Hockey Ultimate Team,
+  Cross on "Done" opened the keyboard again at once, and Circle also left the screen behind it.
+
 - Document NHL 17 replay slot checks and local playback verification.
 
 - Record live online goal extraction and frame timing tests.
