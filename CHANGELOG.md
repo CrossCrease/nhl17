@@ -4,6 +4,9 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- Closing the on-screen keyboard with the controller no longer passes the same button press to the game. In Hockey Ultimate Team,
+  Cross on "Done" opened the keyboard again at once, and Circle also left the screen behind it.
+
 - Accepting or leaving an invitation with the controller no longer passes the same button press to the game.
   Inside Hockey Ultimate Team it opened the selected tile and the game stayed on "Joining invite".
 
