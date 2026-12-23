@@ -13,7 +13,6 @@
 #include <mutex>
 #include <thread>
 
-#include "common/elf_info.h"
 #include "common/singleton.h"
 #include "core/libraries/pad/pad.h"
 #include "input/controller.h"
@@ -87,7 +86,7 @@ Reply PanelRequest(const Json& request) {
         !reply.body.contains("customAcceptedAt") || !reply.body["customAcceptedAt"].is_number_unsigned()) {
         return reply;
     }
-    // Three previous bookmarks reach Home from the last section in 01.00.
+    // Three previous bookmarks reach Home from the last section (same menu in 01.00 and 01.08).
     // Right focuses Play Now from any Home row, then Down selects Online Versus.
     for (auto button : {Button::L1, Button::L1, Button::L1, Button::Right, Button::Down, Button::Cross}) {
         if (!at_home.load() || !Tap(button)) {
@@ -130,7 +129,7 @@ void ObserveResource(std::string_view path) {
     }
     path.remove_prefix(prefix.size());
     if (path == "homepage/vvms/matchupprovider.lreq") {
-        at_home.store(Common::ElfInfo::Instance().AppVer() == "01.00");
+        at_home.store(true);
     } else if (!path.starts_with("homepage/")) {
         at_home.store(false);
     }
