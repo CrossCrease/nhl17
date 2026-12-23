@@ -63,7 +63,7 @@ For NHL 17 CUSA04326 01.00, install the same update through the CrossCrease laun
 
 Recording may slow the opening faceoff. It ends with the session. A CPU-only or partial report cannot establish that the game stayed in sync. See [the comparison guide](documents/faceoff-diagnostics.md) for what the report measures and how to interpret it.
 
-For a controlled test, use matching rosters, the base game and 60 fps on both PCs. NHL 17 1.00 on Windows uses division and square root for decoded packed AVX reciprocal estimates. Mixed-hardware results are still being tested.
+For a controlled test, use matching rosters, the base game and 60 fps on both PCs. NHL 17 1.00 and 1.08 on Windows use division and square root for decoded packed AVX reciprocal estimates. Mixed-hardware results are still being tested.
 
 CrossCrease NHL 17 is the runtime that lets you play **NHL 17 (PlayStation 4)** on Windows as part of [CrossCrease](https://github.com/CrossCrease). It is a fork of the [shadPS4](https://github.com/shadps4-emu/shadPS4) emulator with compatibility, performance and online work for NHL 17, plus the scripts that start the game the supported way.
 
@@ -101,7 +101,7 @@ CrossCrease never includes or downloads game files, console firmware, keys or sa
 
 ### Frame rate, image quality and controller response
 
-On NHL 17 1.00 at 60 Hz, CrossCrease targets 60 FPS throughout the match, including arena introductions, stoppages and replays. The front end keeps the game's pacing. Detection follows the two match archives, so it includes in-match overlays. It cannot add new motion to prerecorded footage. Set `CROSSCREASE_MATCH_60=0` before launch to compare with native pacing. Other game versions and refresh settings keep their native divisors.
+On NHL 17 1.00 and 1.08 at 60 Hz, CrossCrease targets 60 FPS throughout the match, including arena introductions, stoppages and replays. The front end keeps the game's pacing. Detection follows the two match archives, so it includes in-match overlays. It cannot add new motion to prerecorded footage. Set `CROSSCREASE_MATCH_60=0` before launch to compare with native pacing. Other game versions and refresh settings keep their native divisors.
 
 Use `--flip-rate 0 --requested-rate 0` at 60 Hz to select steady full-rate samples the game requested. Use `--flip-rate 0 --requested-rate 1` for scenes raised from 30 to 60 FPS. Both filters exclude rate transitions. Capture gameplay separately because other scenes can also request 60 FPS. The start program preserves rate changes in `timing.log`. For older captures without those events, use the original runtime log.
 
