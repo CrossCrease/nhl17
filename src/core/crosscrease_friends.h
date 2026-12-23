@@ -21,7 +21,8 @@ std::string DiscordActivity(bool names);
 // Starts the panel (once).
 void Start();
 void ObserveResource(std::string_view path);
-void OnForfeitWin(bool unranked);
+// "ranked" or "unranked" (Online Versus), "shootout.ranked" or "shootout.unranked".
+void OnForfeitWin(std::string_view result);
 void DrawForfeitWin(float width, float height);
 
 // A reply to a CrossCreaseFriends request (network thread).

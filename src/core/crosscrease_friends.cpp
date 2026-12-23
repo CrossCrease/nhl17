@@ -32,7 +32,7 @@ namespace {
 using Json = nlohmann::json;
 using Reply = CrossCrease::FriendsPanel::Reply;
 
-enum class Victory { None, Ranked, Unranked };
+enum class Victory { None, Ranked, Unranked, ShootoutRanked, ShootoutUnranked };
 std::atomic<Victory> pending_victory{Victory::None};
 
 constexpr auto REPLY_TIMEOUT = std::chrono::seconds(10);
@@ -163,8 +163,16 @@ void Start() {
     CrossCrease::FriendsPanel::Start(std::move(host));
 }
 
-void OnForfeitWin(bool unranked) {
-    pending_victory.store(unranked ? Victory::Unranked : Victory::Ranked);
+void OnForfeitWin(std::string_view result) {
+    if (result == "ranked") {
+        pending_victory.store(Victory::Ranked);
+    } else if (result == "unranked") {
+        pending_victory.store(Victory::Unranked);
+    } else if (result == "shootout.ranked") {
+        pending_victory.store(Victory::ShootoutRanked);
+    } else if (result == "shootout.unranked") {
+        pending_victory.store(Victory::ShootoutUnranked);
+    }
 }
 
 void DrawForfeitWin(float width, float height) {
@@ -201,12 +209,15 @@ void DrawForfeitWin(float width, float height) {
     draw->AddRectFilled({0, 0}, {width, y}, IM_COL32(6, 14, 23, 155));
     draw->AddRectFilled({0, y}, {width, height}, IM_COL32(17, 26, 36, 255));
     draw->AddRectFilled({x, y}, {x + px(66), y + px(4)}, ice);
-    text(32, 17, ice, "ONLINE VERSUS   /   FINAL");
+    const bool shootout =
+        victory == Victory::ShootoutRanked || victory == Victory::ShootoutUnranked;
+    const bool unranked = victory == Victory::Unranked || victory == Victory::ShootoutUnranked;
+    text(32, 17, ice, shootout ? "ONLINE SHOOTOUT   /   FINAL" : "ONLINE VERSUS   /   FINAL");
     text(66, 38, IM_COL32_WHITE, "You won by forfeit");
     text(130, 23, IM_COL32_WHITE, "Your opponent quit. The result is recorded as a 1-0 win.");
     text(168, 19, IM_COL32(188, 203, 218, 255),
-         victory == Victory::Unranked ? "Unranked match. Your ranked record is unchanged."
-                                       : "The win counts toward your ranked record.");
+         unranked ? "Unranked match. Your ranked record is unchanged."
+                  : "The win counts toward your ranked record.");
     text(244, 19, ice, "X   Continue");
 }
 
