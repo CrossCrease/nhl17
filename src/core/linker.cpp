@@ -258,13 +258,23 @@ s32 Linker::LoadAndStartModule(const std::filesystem::path& path, u64 args, cons
                                int* pRes) {
     u32 handle = FindByName(path);
     if (handle != -1) {
-        return handle;
-    }
-    handle = LoadModule(path, true);
-    if (handle == -1) {
-        return -1;
+        auto* loaded = GetModule(handle);
+        if (!loaded->is_unloaded) {
+            ++loaded->load_count;
+            return handle;
+        }
+        // The guest unloaded this module and loads it again. Its memory was kept, so give it the
+        // initial data a newly loaded module has, and start it again below.
+        loaded->RestoreWritableSegments();
+        loaded->is_unloaded = false;
+    } else {
+        handle = LoadModule(path, true);
+        if (handle == -1) {
+            return -1;
+        }
     }
     auto* module = GetModule(handle);
+    module->load_count = 1;
     RelocateAnyImports(module);
 
     // If the new module has a TLS image, trigger its load when TlsGetAddr is called.
@@ -281,6 +291,25 @@ s32 Linker::LoadAndStartModule(const std::filesystem::path& path, u64 args, cons
     }
 
     return handle;
+}
+
+bool Linker::StopAndUnloadModule(s32 handle, u64 args, const void* argp, int* pRes) {
+    auto* module = GetModule(handle);
+    if (module == nullptr) {
+        return false;
+    }
+    s32 ret = 0;
+    // The executable and the modules loaded with it have no load count and stay loaded.
+    if (module->load_count != 0 && --module->load_count == 0) {
+        ret = module->Stop(args, argp, module->GetProcParam<OrbisProcParam*>());
+        // The code stays mapped: imports of other modules may still point to it. The next load
+        // restores the data (see LoadAndStartModule).
+        module->is_unloaded = true;
+    }
+    if (pRes) {
+        *pRes = ret;
+    }
+    return true;
 }
 
 Module* Linker::FindByAddress(VAddr address) {

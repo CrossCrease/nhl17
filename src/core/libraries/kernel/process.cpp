@@ -136,9 +136,10 @@ s32 PS4_SYSV_ABI sceKernelLoadStartModule(const char* moduleFileName, u64 args, 
 
 s32 PS4_SYSV_ABI sceKernelStopUnloadModule(s32 handle, u64 args, const void* argp, u32 flags,
                                            const void* pOpt, s32* pRes) {
-    LOG_ERROR(Lib_Kernel, "(STUBBED) handle = {:#x}", handle);
-    if (pRes) {
-        *pRes = 0;
+    LOG_INFO(Lib_Kernel, "called handle = {:#x}, args = {}", handle, args);
+    auto* linker = Common::Singleton<Core::Linker>::Instance();
+    if (!linker->StopAndUnloadModule(handle, args, argp, pRes)) {
+        return ORBIS_KERNEL_ERROR_ESRCH;
     }
     return ORBIS_OK;
 }
