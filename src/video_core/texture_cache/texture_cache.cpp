@@ -604,11 +604,16 @@ std::tuple<ImageId, int, int> TextureCache::ResolveOverlap(const ImageInfo& imag
                     merged_image_id =
                         slot_images.Insert(instance, runtime, slot_image_views, image_info);
                     RegisterImage(merged_image_id);
-                    RefreshImage(slot_images[merged_image_id]);
+                    // Protect first, so a guest write during the upload is noticed.
                     TrackImage(merged_image_id);
+                    RefreshImage(slot_images[merged_image_id]);
                 }
                 auto& merged_image = slot_images[merged_image_id];
                 runtime.CopyMip(&cache_image, &merged_image, mip, slice);
+                if (False(merged_image.flags & ImageFlagBits::GpuModified)) {
+                    // CopyMip cleared Dirty, also when the guest wrote during the upload.
+                    MarkDirtyIfUnprotected(merged_image);
+                }
                 FreeImage(cache_image_id);
             }
         }
@@ -629,14 +634,17 @@ ImageId TextureCache::ExpandImage(const ImageInfo& info, ImageId image_id) {
     // copying it would overwrite the fresh upload with old data.
     const bool src_has_gpu_data = src_image.HasGpuValidData();
 
+    // Protect first, so a guest write during the upload is noticed.
+    TrackImage(new_image_id);
     RefreshImage(new_image);
+    if (new_image.info.num_samples > 1) {
+        new_image.flags &= ~ImageFlagBits::Dirty; // never uploaded from guest memory
+    }
 
     if (src_image.binding.is_bound || src_image.binding.is_target) {
         src_image.binding.needs_rebind = 1u;
     }
 
-    TrackImage(new_image_id);
-    new_image.flags &= ~ImageFlagBits::Dirty;
     if (src_has_gpu_data) {
         runtime.CopyImage(&src_image, &new_image);
     }
@@ -963,6 +971,11 @@ void TextureCache::RefreshImage(Image& image) {
     scheduler.EndRendering();
 
     COMMAND_SCOPE("ImageUpload", images);
+    // The guest may write the image's memory on its own threads while this thread copies it.
+    // Such a write faults (callers write-protect a registered image before they refresh it), marks
+    // the image CpuDirty and unprotects it; UploadImage then clears Dirty, which would leave the
+    // image clean, unprotected and holding the old bytes for good. (Menus lost letters: glyphs
+    // written into the text texture while it was being uploaded.)
     const auto [in_buffer, in_offset] =
         buffer_cache.ObtainBufferForImage(image.info.guest_address, image.info.guest_size);
     const auto [buffer, offset] = tile_manager.DetileImage(in_buffer, in_offset, image.info);
@@ -971,6 +984,8 @@ void TextureCache::RefreshImage(Image& image) {
     }
 
     runtime.UploadImage(&image, buffer, image_copies);
+
+    MarkDirtyIfUnprotected(image);
 }
 
 vk::Sampler TextureCache::GetSampler(const AmdGpu::Sampler& sharp,
@@ -1130,6 +1145,22 @@ void TextureCache::MarkDirtyIfEdgesModified(Image& image) {
             image.flags |= ImageFlagBits::CpuDirty;
         }
     }
+}
+
+void TextureCache::MarkDirtyIfUnprotected(Image& image) {
+    if (False(image.flags & ImageFlagBits::Registered)) {
+        return;
+    }
+    std::scoped_lock lk{image.mutex};
+    if (image.track_addr == image.info.guest_address &&
+        image.track_addr_end == image.info.guest_address + image.info.guest_size) {
+        return;
+    }
+    // Protection was removed since the caller set it, before or during the copy: the guest may
+    // have written these pages after they were copied. Upload again on the next use.
+    image.flags |= ImageFlagBits::CpuDirty;
+    LOG_DEBUG(Render_Vulkan, "Texture {:#x} ({}x{}) was written around its upload",
+              image.info.guest_address, image.info.size.width, image.info.size.height);
 }
 
 void TextureCache::GarbageCollectImages() {
