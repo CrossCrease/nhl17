@@ -13,6 +13,7 @@
 #include "common/hash.h"
 #include "video_core/command_profile.h"
 #include "core/emulator_settings.h"
+#include "core/libraries/kernel/memory.h"
 #include "core/memory.h"
 #include "video_core/buffer_cache/buffer_cache.h"
 #include "video_core/page_manager.h"
@@ -770,12 +771,26 @@ ImageId TextureCache::FindImageFromRange(VAddr address, size_t size, bool ensure
     return {};
 }
 
+bool TextureCache::IsInCpuCachedMemory(Image& image) {
+    if (!image.in_cpu_cached_memory) {
+        const s32 type = Core::Memory::Instance()->GetBackingMemoryType(image.info.guest_address);
+        image.in_cpu_cached_memory =
+            type == static_cast<s32>(Libraries::Kernel::ORBIS_KERNEL_WB_ONION);
+        if (*image.in_cpu_cached_memory) {
+            LOG_DEBUG(Render, "Tiled storage image {}x{} at {:#x} is read back for the CPU",
+                      image.info.size.width, image.info.size.height, image.info.guest_address);
+        }
+    }
+    return *image.in_cpu_cached_memory;
+}
+
 ImageView& TextureCache::FindTexture(ImageId image_id, const ImageDesc& desc) {
     Image& image = slot_images[image_id];
     if (desc.type == BindingType::Storage) {
         image.flags |= ImageFlagBits::GpuModified;
-        if (readback_linear_images && (!image.info.props.is_tiled || image.info.size.width <= 8) &&
-            image.info.guest_address != 0) {
+        if (readback_linear_images && image.info.guest_address != 0 &&
+            (!image.info.props.is_tiled || image.info.size.width <= 8 ||
+             IsInCpuCachedMemory(image))) {
             std::unique_lock lk{download_images_mutex};
             download_images.emplace(image_id);
         }
