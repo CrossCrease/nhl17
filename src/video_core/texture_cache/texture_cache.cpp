@@ -610,6 +610,10 @@ std::tuple<ImageId, int, int> TextureCache::ResolveOverlap(const ImageInfo& imag
                 }
                 auto& merged_image = slot_images[merged_image_id];
                 runtime.CopyMip(&cache_image, &merged_image, mip, slice);
+                if (False(merged_image.flags & ImageFlagBits::GpuModified)) {
+                    // CopyMip cleared Dirty, also when the guest wrote during the upload.
+                    MarkDirtyIfUnprotected(merged_image);
+                }
                 FreeImage(cache_image_id);
             }
         }
@@ -981,17 +985,7 @@ void TextureCache::RefreshImage(Image& image) {
 
     runtime.UploadImage(&image, buffer, image_copies);
 
-    if (True(image.flags & ImageFlagBits::Registered)) {
-        std::scoped_lock lk{image.mutex};
-        if (image.track_addr != image.info.guest_address ||
-            image.track_addr_end != image.info.guest_address + image.info.guest_size) {
-            // Protection was removed since the caller set it, before or during the copy: the guest
-            // may have written these pages after they were copied. Upload again on the next use.
-            image.flags |= ImageFlagBits::CpuDirty;
-            LOG_DEBUG(Render_Vulkan, "Texture {:#x} ({}x{}) was written around its upload",
-                      image.info.guest_address, image.info.size.width, image.info.size.height);
-        }
-    }
+    MarkDirtyIfUnprotected(image);
 }
 
 vk::Sampler TextureCache::GetSampler(const AmdGpu::Sampler& sharp,
@@ -1151,6 +1145,22 @@ void TextureCache::MarkDirtyIfEdgesModified(Image& image) {
             image.flags |= ImageFlagBits::CpuDirty;
         }
     }
+}
+
+void TextureCache::MarkDirtyIfUnprotected(Image& image) {
+    if (False(image.flags & ImageFlagBits::Registered)) {
+        return;
+    }
+    std::scoped_lock lk{image.mutex};
+    if (image.track_addr == image.info.guest_address &&
+        image.track_addr_end == image.info.guest_address + image.info.guest_size) {
+        return;
+    }
+    // Protection was removed since the caller set it, before or during the copy: the guest may
+    // have written these pages after they were copied. Upload again on the next use.
+    image.flags |= ImageFlagBits::CpuDirty;
+    LOG_DEBUG(Render_Vulkan, "Texture {:#x} ({}x{}) was written around its upload",
+              image.info.guest_address, image.info.size.width, image.info.size.height);
 }
 
 void TextureCache::GarbageCollectImages() {
