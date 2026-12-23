@@ -187,7 +187,7 @@ void Module::LoadModuleToMemory(u32& max_tls_index) {
 #if defined(_WIN32)
     const auto& game = Common::ElfInfo::Instance();
     const bool exact_math = is_executable && game.GameSerial() == "CUSA04326" &&
-                            game.AppVer() == "01.00";
+                            (game.AppVer() == "01.00" || game.AppVer() == "01.08");
     const bool use_static_patching =
         exact_math || WindowsGuestRedZoneProtection::IsStaticPatchingEnabled();
 #else
