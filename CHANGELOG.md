@@ -4,6 +4,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+## 0.4.22 — Club logos, Custom Match invites, sign back in without a restart and clean menu text
+
 - Club logos now show in the TV-style banners of EASHL club matches: the intro, the player banners and the end of the game.
   Before, there was a block of coloured noise or nothing at all. The game draws these logos on the graphics card and saves them
   as temporary files, but the runtime never passed the finished picture back to the game. Broken files from earlier sessions are
