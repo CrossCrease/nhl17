@@ -31,6 +31,8 @@ struct Prompt {
     std::string invitation_id;
     std::string session_id;
     std::string from_npid;
+    bool dressing_room;
+    bool otp;
     State state = State::Waiting;
 };
 
@@ -86,9 +88,11 @@ void RunAccept(Prompt prompt) {
                                        "Accepted " + prompt.from_npid +
                                            "'s invitation, joining session");
         } else {
-            ImGui::ShadNetNotify::Push(ImGui::ShadNetNotify::Kind::Info,
-                                       "Could not accept " + prompt.from_npid +
-                                           "'s invitation (expired or already used)");
+            const std::string message =
+                prompt.dressing_room ? "Session unavailable. Ask for a new invite."
+                                     : "Could not accept " + prompt.from_npid +
+                                           "'s invitation (expired or already used)";
+            ImGui::ShadNetNotify::Push(ImGui::ShadNetNotify::Kind::Info, message);
         }
     }).detach();
 }
@@ -136,15 +140,19 @@ void ReleaseCaptureWhenIdle() {
 
 } // namespace
 
-void Push(s32 user_id, std::string invitation_id, std::string session_id, std::string from_npid) {
+void Push(s32 user_id, std::string invitation_id, std::string session_id, std::string from_npid,
+          bool dressing_room, bool otp) {
     std::lock_guard lock(g_mutex);
     // A re-sent invite replaces the older prompt rather than stacking a duplicate.
     g_prompts.erase(
         std::remove_if(g_prompts.begin(), g_prompts.end(),
-                       [&](const Prompt& p) { return p.invitation_id == invitation_id; }),
+                       [&](const Prompt& p) {
+                           return p.invitation_id == invitation_id ||
+                                  (dressing_room && p.user_id == user_id && p.session_id == session_id);
+                       }),
         g_prompts.end());
     g_prompts.push_back(
-        {user_id, std::move(invitation_id), std::move(session_id), std::move(from_npid)});
+        {user_id, std::move(invitation_id), std::move(session_id), std::move(from_npid), dressing_room, otp});
     while (g_prompts.size() > kMaxPrompts) {
         g_prompts.pop_front();
     }
@@ -225,10 +233,13 @@ void InvitationPromptUI::Draw() {
             }
             first = false;
 
-            ImGui::TextColored(ImVec4(0.45f, 0.70f, 1.00f, 1.0f), "[Invitation]");
+            ImGui::TextColored(ImVec4(0.45f, 0.70f, 1.00f, 1.0f), "%s",
+                               p.dressing_room ? "CrossCreaseNet" : "[Invitation]");
             ImGui::SameLine();
             ImGui::PushTextWrapPos(0.0f);
-            ImGui::Text("%s invited you to a session", p.from_npid.c_str());
+            ImGui::Text("%s invited you to %s", p.from_npid.c_str(),
+                        p.otp ? "Online Team Play (unranked)"
+                              : (p.dressing_room ? "an EASHL Drop-In dressing room" : "a session"));
             ImGui::PopTextWrapPos();
 
             const bool busy = p.state == State::InFlight;

@@ -197,6 +197,22 @@ bool NpHandler::AcceptSessionInvitation(s32 user_id, const std::string& invitati
         LOG_ERROR(NpHandler, "no pending invite '{}' for user_id={}", invitation_id, user_id);
         return false;
     }
+    if (inv.dressing_room) {
+        const auto token = GetBearerToken(user_id);
+        const auto url = EmulatorSettings.GetShadNetWebApiServer();
+        if (token.empty() || url.empty()) {
+            return false;
+        }
+        httplib::Client cli(url);
+        ShadNet::PinWebApiClient(cli, url);
+        cli.set_connection_timeout(5);
+        cli.set_read_timeout(8);
+        const httplib::Headers headers = {{"Authorization", "Bearer " + token}};
+        const auto res = cli.Get("/crosscrease/room-invites/" + invitation_id, headers);
+        if (!res || res->status != 204) {
+            return false;
+        }
+    }
     // Raise the join event now that the user has explicitly accepted (via the RECV dialog or the
     // emulator's system-UI equivalent).
     PostSessionInvitationEvent(user_id, inv.session_id, invitation_id, inv.to_npid, inv.from_npid,

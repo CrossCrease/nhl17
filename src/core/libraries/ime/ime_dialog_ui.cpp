@@ -45,6 +45,8 @@ using Libraries::Ime::ClampInputBufferToUtf16Limit;
 using Libraries::Ime::CommitOskPadInputFrame;
 using Libraries::Ime::ComputeOskPadInputFrame;
 using Libraries::Ime::DrawInactiveCaretOverlay;
+using Libraries::Ime::ImeColorToImU32;
+using Libraries::Ime::ImeColorToImVec4;
 using Libraries::Ime::kPanelEdgeWrapHoldDelaySec;
 using Libraries::Ime::kRepeatIntentWindowSec;
 using Libraries::Ime::OskPadInputFrame;
@@ -395,6 +397,8 @@ ImeDialogUi::ImeDialogUi(ImeDialogState* state, OrbisImeDialogStatus* status,
     : state(state), status(status), result(result) {
 
     if (state && *status == OrbisImeDialogStatus::Running) {
+        native_input_active = !state->is_multi_line;
+        request_input_focus = native_input_active;
         kb_layout_selection = Libraries::Ime::ResolveInitialKbLayoutSelection(
             state->ext_option, state->panel_priority);
         last_nav_layout_selection = kb_layout_selection;
@@ -421,7 +425,7 @@ ImeDialogUi::~ImeDialogUi() {
 ImeDialogUi::ImeDialogUi(ImeDialogUi&& other) noexcept
     : state(other.state), status(other.status), result(other.result),
       first_render(other.first_render), accept_armed(other.accept_armed),
-      native_input_active(other.native_input_active),
+      pending_close(other.pending_close), native_input_active(other.native_input_active),
       pointer_navigation_active(other.pointer_navigation_active),
       edit_menu_popup(other.edit_menu_popup), menu_activate_armed(other.menu_activate_armed),
       l2_shortcut_armed(other.l2_shortcut_armed), request_input_focus(other.request_input_focus),
@@ -529,6 +533,7 @@ ImeDialogUi& ImeDialogUi::operator=(ImeDialogUi&& other) {
     result = other.result;
     first_render = other.first_render;
     accept_armed = other.accept_armed;
+    pending_close = other.pending_close;
     native_input_active = other.native_input_active;
     pointer_navigation_active = other.pointer_navigation_active;
     edit_menu_popup = other.edit_menu_popup;
@@ -674,6 +679,18 @@ void ImeDialogUi::Draw() {
     const VirtualPadSnapshot virtual_pad =
         ReadVirtualPadSnapshot(state->user_id, io.DeltaTime, !ps4_typing_mode_active);
 
+    using ButtonOffset = Libraries::Pad::OrbisPadButtonDataOffset;
+    constexpr u32 close_buttons =
+        static_cast<u32>(ButtonOffset::Cross) | static_cast<u32>(ButtonOffset::Circle);
+    if (pending_close != PendingClose::None) {
+        if ((virtual_pad.buttons & close_buttons) == 0) {
+            const bool cancel = pending_close == PendingClose::Cancel;
+            FinishDialog(cancel ? OrbisImeDialogEndStatus::UserCanceled : OrbisImeDialogEndStatus::Ok,
+                         cancel, cancel ? "Cancel" : "OK");
+        }
+        return;
+    }
+
     OrbisImePositionAndForm layout = state->panel_layout;
     const bool has_layout = state->panel_layout_valid;
     const auto viewport = Libraries::Ime::ComputeImeViewportMetrics(state->use_over2k);
@@ -803,10 +820,17 @@ void ImeDialogUi::Draw() {
         ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse |
         ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoDocking;
     window_flags |= ImGuiWindowFlags_NoNavInputs;
+    const auto& style = state->style_config;
+    PushStyleColor(ImGuiCol_WindowBg, ImeColorToImVec4(style.color_base));
+    PushStyleColor(ImGuiCol_Border, ImeColorToImVec4(style.color_line));
+    PushStyleColor(ImGuiCol_Text, ImeColorToImVec4(style.color_text));
+    PushStyleColor(ImGuiCol_NavCursor, ImeColorToImVec4(style.color_special));
+    PushStyleVar(ImGuiStyleVar_WindowRounding, std::round(panel_w * 0.024f));
+    PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
+    PushStyleVar(ImGuiStyleVar_FrameRounding, std::round(panel_w * 0.014f));
     if (Begin("IME Dialog##ImeDialog", nullptr, window_flags)) {
         lock_window_scroll();
         KeepNavHighlight();
-        DrawPrettyBackground();
         const Libraries::Ime::ImePanelMetricsConfig metrics_cfg{
             .panel_w = panel_w,
             .panel_h = panel_h,
@@ -815,12 +839,14 @@ void ImeDialogUi::Draw() {
             .base_font_size = GetFontSize(),
             .window_pos = GetWindowPos(),
         };
-        const Libraries::Ime::ImePanelMetrics metrics =
-            Libraries::Ime::ComputeImePanelMetrics(metrics_cfg);
+        auto metrics = Libraries::Ime::ComputeImePanelMetrics(metrics_cfg);
+        metrics.close_pos.x = std::round(metrics.close_pos.x - metrics.padding_x);
+        metrics.predict_size.x = metrics.close_pos.x - metrics.predict_pos.x;
 
         const bool controller_shortcuts_disabled =
             True(state->disable_device & OrbisImeDisableDevice::CONTROLLER);
-        const bool allow_osk_shortcuts = ps4_typing_mode_active && !controller_shortcuts_disabled;
+        const bool allow_osk_shortcuts =
+            (ps4_typing_mode_active || !state->is_multi_line) && !controller_shortcuts_disabled;
         OskPadInputState panel_pad_state{
             prev_virtual_buttons,
             prev_virtual_cross_down,
@@ -1089,7 +1115,10 @@ void ImeDialogUi::Draw() {
             }
         }
 
-        SetWindowFontScale(std::max(ui_scale, metrics.input_font_scale));
+        const auto font_pixels = [&](float scale) {
+            return std::max(1.0f, std::round(metrics_cfg.base_font_size * scale));
+        };
+        PushFont(nullptr, font_pixels(std::max(ui_scale, metrics.input_font_scale)));
 
         if (first_render) {
             const auto game_res = DebugState.game_resolution;
@@ -1109,21 +1138,25 @@ void ImeDialogUi::Draw() {
         }
 
         if (!state->title.empty()) {
-            SetCursorPosY(0.0f);
-            SetCursorPosX(metrics.padding_x);
-            SetWindowFontScale(metrics.label_font_scale);
+            PushFont(nullptr, font_pixels(metrics.label_font_scale * 0.77f));
+            SetCursorPos({std::round(metrics.padding_x),
+                          std::round((metrics.label_h - GetFontSize()) * 0.5f)});
             TextUnformatted(state->title.data());
-            SetWindowFontScale(std::max(ui_scale, metrics.input_font_scale));
+            PopFont();
         }
 
+        const bool keyboard_editing = native_input_active && !state->is_multi_line;
+        const bool submit = keyboard_editing && (IsKeyPressed(ImGuiKey_Enter, false) ||
+                                                IsKeyPressed(ImGuiKey_KeypadEnter, false));
+        const bool cancel = keyboard_editing && IsKeyPressed(ImGuiKey_Escape, false);
         bool input_hovered = false;
         if (state->is_multi_line) {
             input_hovered = DrawMultiLineInputText(metrics, pointer_navigation_active);
         } else {
             input_hovered = DrawInputText(metrics, pointer_navigation_active);
         }
-        const bool input_selected =
-            pointer_navigation_active && (input_hovered || native_input_active);
+        const bool input_selected = !keyboard_editing && pointer_navigation_active &&
+                                    (input_hovered || native_input_active);
         const bool input_clicked = pointer_navigation_active && input_hovered &&
                                    IsMouseClicked(ImGuiMouseButton_Left, false);
         static std::unordered_map<ImGuiID, Libraries::Ime::SelectorFadeState>
@@ -1162,6 +1195,14 @@ void ImeDialogUi::Draw() {
                             {metrics.predict_pos.x + metrics.predict_size.x,
                              metrics.predict_pos.y + metrics.predict_size.y},
                             pane_bg, metrics.corner_radius);
+        if (keyboard_editing) {
+            const float size = std::round(metrics.predict_size.y * 0.54f);
+            const ImVec2 pos{
+                std::round(metrics.predict_pos.x + metrics.padding_x),
+                std::round(metrics.predict_pos.y + (metrics.predict_size.y - size) * 0.5f)};
+            draw->AddText(GetFont(), size, pos, ImeColorToImU32(style.color_special),
+                          "Enter to confirm     Esc to cancel");
+        }
         SetCursorScreenPos(metrics.predict_pos);
         PushID("##ImeDialogPredict");
         PushItemFlag(ImGuiItemFlags_NoNav, true);
@@ -1196,13 +1237,12 @@ void ImeDialogUi::Draw() {
         PopItemFlag();
         constexpr const char* kCloseLabel = "\xE2\x9C\x95";
         const ImVec2 close_label_size = CalcTextSize(kCloseLabel, nullptr, true);
-        const float close_pad_y = std::max(1.0f, metrics.close_size.y * 0.04f);
-        const ImVec2 close_label_pos{metrics.close_pos.x +
-                                         (metrics.close_size.x - close_label_size.x) * 0.5f,
-                                     metrics.close_pos.y + close_pad_y};
+        const ImVec2 close_label_pos{
+            std::round(metrics.close_pos.x + (metrics.close_size.x - close_label_size.x) * 0.5f),
+            std::round(metrics.close_pos.y + (metrics.close_size.y - close_label_size.y) * 0.5f)};
         draw->AddText(close_label_pos,
                       Libraries::Ime::ImeColorToImU32(state->style_config.color_text), kCloseLabel);
-        cancel_pressed = cancel_pressed || cancel_shortcut_pressed;
+        cancel_pressed = cancel_pressed || cancel_shortcut_pressed || cancel;
         const bool close_clicked = IsMouseClicked(ImGuiMouseButton_Left, false) && IsItemHovered();
         const int close_element_idx = element_index_for_target(PanelSelectionTarget::Close);
         if (pointer_navigation_active && close_clicked && close_element_idx >= 0) {
@@ -1301,7 +1341,7 @@ void ImeDialogUi::Draw() {
             }
         }
 
-        bool accept_pressed = false;
+        bool accept_pressed = submit;
         const auto text_length_utf16 = [&]() {
             const char* text = state->current_text.begin();
             const int byte_len = static_cast<int>(state->current_text.size());
@@ -1471,14 +1511,16 @@ void ImeDialogUi::Draw() {
                 static_cast<float>(layout_rows);
             kb_layout.key_h = std::max(8.0f, computed_key_h);
         }
-        kb_layout.corner_radius = metrics.corner_radius;
+        kb_layout.corner_radius = std::round(panel_w * 0.012f);
 
         Libraries::Ime::ImeKbDrawParams kb_params{};
         kb_params.selection = kb_layout_selection;
         kb_params.layout_model = &selected_kb_layout;
         kb_params.supported_languages = state->supported_languages;
         kb_params.enter_label = state->enter_label;
-        kb_params.show_selection_highlight = (panel_selection == PanelSelectionTarget::Keyboard);
+        kb_params.show_hotkeys = !keyboard_editing;
+        kb_params.show_selection_highlight =
+            !keyboard_editing && panel_selection == PanelSelectionTarget::Keyboard;
         kb_params.allow_nav_input = allow_osk_shortcuts && !menu_modal && !text_select_mode &&
                                     (panel_selection == PanelSelectionTarget::Keyboard) &&
                                     !entered_keyboard_from_top;
@@ -1498,9 +1540,9 @@ void ImeDialogUi::Draw() {
         pending_keyboard_col = -1;
 
         Libraries::Ime::ImeKbDrawState kb_state{};
-        SetWindowFontScale(metrics.key_font_scale);
+        PushFont(nullptr, font_pixels(metrics.key_font_scale));
         Libraries::Ime::DrawImeKeyboardGrid(kb_layout, kb_params, kb_state);
-        SetWindowFontScale(metrics.input_font_scale);
+        PopFont();
         if (kb_state.selected_row >= 0 && kb_state.selected_col >= 0) {
             last_keyboard_selected_row = kb_state.selected_row;
             last_keyboard_selected_col = kb_state.selected_col;
@@ -1821,18 +1863,16 @@ void ImeDialogUi::Draw() {
 
         Dummy({metrics.kb_size.x, metrics.kb_size.y + metrics.padding_bottom});
 
-        if (accept_pressed) {
-            LOG_INFO(Lib_ImeDialog, "ImeDialog OK text(len={}): \"{}\"", state->current_text.size(),
-                     state->current_text.begin());
-            FinishDialog(OrbisImeDialogEndStatus::Ok, false, "OK");
-        } else if (cancel_pressed) {
-            FinishDialog(OrbisImeDialogEndStatus::UserCanceled, true, "Cancel");
+        if (accept_pressed || cancel_pressed) {
+            pending_close = accept_pressed ? PendingClose::Accept : PendingClose::Cancel;
         }
         CommitOskPadInputFrame(panel_input, panel_pad_state);
         lock_window_scroll();
-        SetWindowFontScale(1.0f);
+        PopFont();
     }
     End();
+    PopStyleVar(3);
+    PopStyleColor(4);
 
     first_render = false;
 }
@@ -1898,7 +1938,7 @@ bool ImeDialogUi::DrawInputText(const Libraries::Ime::ImePanelMetrics& metrics,
     PushStyleColor(ImGuiCol_FrameBgActive,
                    Libraries::Ime::ImeColorToImVec4(state->style_config.color_preedit));
     PushStyleColor(ImGuiCol_Text, Libraries::Ime::ImeColorToImVec4(state->style_config.color_text));
-    PushItemFlag(ImGuiItemFlags_NoNav, true);
+    PushItemFlag(ImGuiItemFlags_NoNav, !native_input_active);
     if (InputTextEx("##ImeDialogInput", placeholder, state->current_text.begin(),
                     state->max_text_length * 4 + 1, input_size, flags, InputTextCallback, this)) {
         state->input_changed = true;

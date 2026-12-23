@@ -5,6 +5,19 @@ F3 opens the CrossCrease friends panel, the same panel every CrossCrease game us
 NHL 27 / Faceoff panel). The emulator settings moved from F3 to F2. A saved `global.ini` with the
 old keys (`hotkey_emulator_settings = f3`, `hotkey_toggle_friends = f2`) is swapped once at start.
 
+## EASHL Drop-In dressing room
+
+On NHL 17 base 1.00, open EASHL > Play Drop-In > Group Matchmaking.
+Once the room opens, press F3 and hover an online friend for **Invite**,
+open **NHL 17 players** to invite someone who is not a friend, or use Triangle and select them in the game picker. Allow a few seconds
+for the server to publish the room. Both players need linked CrossCrease IDs
+and the same game version. Accept the CrossCreaseNet invitation to join,
+choose different positions and let the room leader start matchmaking.
+
+The game server must support room invites. The room owner invites players
+to the same group. The VS menu still offers separate private challenges.
+Club membership and Club Seasons rooms use their existing paths.
+
 ## How it is wired
 
 - `src/core/crosscrease_friends.cpp` is the NHL 17 part (the panel's `Host`): game `nhl17`, one
@@ -19,7 +32,8 @@ old keys (`hotkey_emulator_settings = f3`, `hotkey_toggle_friends = f2`) is swap
 - The server (`crosscrease-server17`, branch `friends`) forwards the panel's requests to the
   shared CrossCrease ID service and pairs friends with an accepted challenge only with each other
   in Online Versus matchmaking.
-- Challenges only between friends in the same game and the same game version (panel: `CanPlay`;
+- Challenges only between players in the same game and the same game version, friends or not unless the other
+  player takes invites from friends only (panel: `CanPlay`;
   ID service: "is playing another game"). Friends in other games are listed with their game and
   name there, but have no VS button.
 - Text: the ImGui font atlas uses FreeType with light hinting (sharp small text, owner rule

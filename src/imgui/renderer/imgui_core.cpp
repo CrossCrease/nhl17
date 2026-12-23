@@ -202,6 +202,9 @@ bool ProcessEvent(SDL_Event* event) {
     case SDL_EVENT_TEXT_INPUT:
     case SDL_EVENT_KEY_DOWN: {
         if (IsGamepadInputCaptured()) {
+            if (GetIO().WantTextInput) {
+                return true;
+            }
             // Keep keyboard events flowing through the regular input-binding path while IME/OSK
             // captures gamepad input, so keyboard equivalents of pad buttons still update the
             // virtual controller state.

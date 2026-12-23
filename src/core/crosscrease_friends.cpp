@@ -75,6 +75,15 @@ bool Tap(Button button) {
 Reply PanelRequest(const Json& request) {
     const bool home = at_home.load() && request.value("op", "") == "challenge_respond" &&
                       request.value("accept", false);
+    if (request.value("op", "") == "state") {
+        // Older servers refuse the extra key.
+        auto state = request;
+        state["privateOtp"] = true;
+        auto reply = Post(state);
+        if (reply.status != 400) {
+            return reply;
+        }
+    }
     auto reply = Post(request);
     if (!home || reply.status != 200 || reply.body.value("mode", "") != "custom") {
         return reply;

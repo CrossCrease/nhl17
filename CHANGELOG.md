@@ -28,6 +28,30 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 - Let the host set Custom Match rules. Guests can accept and search from the Online Versus hub with a compatible CrossCrease server.
 
 - Invite a friend to Custom Match through CrossCreaseNet in NHL 17 1.00 and 1.08.
+- Invite CrossCreaseNet players who are not your friends: VS and Invite show for every available player in the F3 player list and search, and the dressing room picker lists them after your friends. Turn it off under Your ID in F3. Needs a compatible ID service and game server.
+
+- Show Unranked in the Play With Friends settings (1.00 and 1.08). Retry compressed file overlays with zlib when the first encoding exceeds the original space.
+
+- Restore Online Team Play invitations for base 1.00 with a compatible server. Share eligible friends between the picker and CrossCreaseNet, label private sessions and preserve recent login callbacks during invite cleanup.
+
+- Show read-only career totals in Player and Club Progression (1.00 and 1.08) with a compatible server and avoid the empty badge grid lock.
+- Populate the base-game Ranked Online Team Play tile after delayed stats and missing avatar responses.
+
+- Match the on-screen keyboard to the CrossCreaseNet friends panel with rounded keys and keyboard shortcuts.
+- Use CrossCreaseNet in online notifications, friends, settings and store labels.
+
+- Type directly into single-line text dialogs including EASHL Drop-In room chat. Enter submits, Escape cancels and closing the keyboard with Circle no longer backs out of the room.
+
+- Invite CrossCreaseNet friends to your EASHL Drop-In dressing room from F3 or the invite button with a compatible server (1.00 and 1.08).
+
+- Document how to retry a Drop-In 2v2 invite after both teammates select goalie.
+
+- Invite two teams of two through CrossCreaseNet in base-game Online Team Play and EASHL Drop-In. F3 shows when all four players can search.
+
+- CrossCreaseNet offers Online Team Play and EASHL Drop-In challenges for compatible base-game friends through F3.
+
+- Developer tool: `tools/run_nhl17_server.ps1 -BaseOnly` starts the base game (1.00) against a
+  test server, so online modes can be tested on 1.00, the version most players run.
 
 - NHL 17 with update 1.08 now gets what 1.00 already had: 60 fps for match intros, replays and stoppages at 60 Hz, and consistent vector math on Windows for online play.
 
@@ -40,15 +64,6 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 - Correct the online frame rate guidance after testing 60 and 120 Hz clients together on 1.00.
 
 - Prevent light L2 and R2 movements from briefly registering a press below the trigger threshold. Reduce temporary allocations when processing controller bindings.
-
-- Document how to retry a Drop-In 2v2 invite after both teammates select goalie.
-
-- Invite two teams of two through CrossCreaseNet in base-game Online Team Play and EASHL Drop-In. F3 shows when all four players can search.
-
-- CrossCreaseNet offers Online Team Play and EASHL Drop-In challenges for compatible base-game friends through F3.
-
-- Developer tool: `tools/run_nhl17_server.ps1 -BaseOnly` starts the base game (1.00) against a
-  test server, so online modes can be tested on 1.00, the version most players run.
 
 ## 0.4.21 — Smoother match scenes, faster texture loading and F8 faceoff reports
 
