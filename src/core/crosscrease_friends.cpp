@@ -31,7 +31,7 @@ namespace {
 using Json = nlohmann::json;
 using Reply = CrossCrease::FriendsPanel::Reply;
 
-enum class Victory { None, Ranked, Unranked, ShootoutRanked, ShootoutUnranked, HutCompetitive };
+enum class Victory { None, Ranked, Unranked, ShootoutRanked, ShootoutUnranked, HutCompetitive, HutSeason, HutPlayoffs };
 std::atomic<Victory> pending_victory{Victory::None};
 
 constexpr auto REPLY_TIMEOUT = std::chrono::seconds(10);
@@ -173,6 +173,10 @@ void OnForfeitWin(std::string_view result) {
         pending_victory.store(Victory::ShootoutUnranked);
     } else if (result == "hut-competitive") {
         pending_victory.store(Victory::HutCompetitive);
+    } else if (result == "hut-season") {
+        pending_victory.store(Victory::HutSeason);
+    } else if (result == "hut-playoffs") {
+        pending_victory.store(Victory::HutPlayoffs);
     }
 }
 
@@ -213,17 +217,20 @@ void DrawForfeitWin(float width, float height) {
     const bool shootout =
         victory == Victory::ShootoutRanked || victory == Victory::ShootoutUnranked;
     const bool unranked = victory == Victory::Unranked || victory == Victory::ShootoutUnranked;
-    const bool competitive = victory == Victory::HutCompetitive;
     text(32, 17, ice,
-         competitive ? "HUT COMPETITIVE SEASONS   /   FINAL"
-         : shootout  ? "ONLINE SHOOTOUT   /   FINAL"
-                     : "ONLINE VERSUS   /   FINAL");
+         victory == Victory::HutCompetitive ? "HUT COMPETITIVE SEASONS   /   FINAL"
+         : victory == Victory::HutSeason    ? "HUT ONLINE SEASONS   /   FINAL"
+         : victory == Victory::HutPlayoffs  ? "HUT PLAYOFFS   /   FINAL"
+         : shootout                         ? "ONLINE SHOOTOUT   /   FINAL"
+                                            : "ONLINE VERSUS   /   FINAL");
     text(66, 38, IM_COL32_WHITE, "You won by forfeit");
     text(130, 23, IM_COL32_WHITE, "Your opponent quit. The result is recorded as a 1-0 win.");
     text(168, 19, IM_COL32(188, 203, 218, 255),
-         competitive ? "You get the Round Points for a win."
-         : unranked  ? "Unranked match. Your ranked record is unchanged."
-                     : "The win counts toward your ranked record.");
+         victory == Victory::HutCompetitive ? "You get the Round Points for a win."
+         : victory == Victory::HutSeason    ? "The win counts in your season."
+         : victory == Victory::HutPlayoffs  ? "The win counts in your playoffs."
+         : unranked ? "Unranked match. Your ranked record is unchanged."
+                    : "The win counts toward your ranked record.");
     text(244, 19, ice, "X   Continue");
 }
 
