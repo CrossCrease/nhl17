@@ -963,6 +963,16 @@ void TextureCache::RefreshImage(Image& image) {
     scheduler.EndRendering();
 
     COMMAND_SCOPE("ImageUpload", images);
+    // The guest may write the image's memory on its own threads while this thread copies it.
+    // Such a write faults (the image is write-protected before the copy), marks the image
+    // CpuDirty and unprotects it; UploadImage then clears Dirty, which would leave the image
+    // clean, unprotected and holding the old bytes for good. Remember the protected range so a
+    // write during the upload can be detected afterwards. (Menus lost letters: glyphs written
+    // into the text texture while it was being uploaded.)
+    const auto [tracked_begin, tracked_end] = [&image] {
+        std::scoped_lock lk{image.mutex};
+        return std::pair{image.track_addr, image.track_addr_end};
+    }();
     const auto [in_buffer, in_offset] =
         buffer_cache.ObtainBufferForImage(image.info.guest_address, image.info.guest_size);
     const auto [buffer, offset] = tile_manager.DetileImage(in_buffer, in_offset, image.info);
@@ -971,6 +981,16 @@ void TextureCache::RefreshImage(Image& image) {
     }
 
     runtime.UploadImage(&image, buffer, image_copies);
+
+    if (tracked_begin != 0 && tracked_end != 0) {
+        std::scoped_lock lk{image.mutex};
+        if (image.track_addr != tracked_begin || image.track_addr_end != tracked_end) {
+            // Protection was removed during the upload: the guest wrote to these pages.
+            image.flags |= ImageFlagBits::CpuDirty;
+            LOG_DEBUG(Render_Vulkan, "Texture {:#x} ({}x{}) was written during its upload",
+                      image.info.guest_address, image.info.size.width, image.info.size.height);
+        }
+    }
 }
 
 vk::Sampler TextureCache::GetSampler(const AmdGpu::Sampler& sharp,

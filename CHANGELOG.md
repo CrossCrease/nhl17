@@ -15,6 +15,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 - Let the host set Custom Match rules. Guests can accept and search from the Online Versus hub with a compatible CrossCrease server.
 
 - Invite a friend to Custom Match through CrossCreaseNet in NHL 17 1.00.
+- Fixed menu letters that were sometimes garbled or missing, for example in the Online Versus and Shootout hubs.
+  The game writes letters into a text texture while the runtime uploads it, and such a write could be lost for good.
 
 - Both 120 fps modes target full refresh in menus and real-time cutscenes. Limit late-frame recovery to the first third of a refresh to reduce closely spaced frames.
 - Reuse texture view information for unchanged image descriptors.
