@@ -113,8 +113,8 @@ void InvitationDialogUi::Draw() {
     }
     const auto& io = GetIO();
     const ImVec2 window_size{
-        std::min(io.DisplaySize.x, 500.0f),
-        std::min(io.DisplaySize.y, 320.0f),
+        std::min(io.DisplaySize.x, 580.0f),
+        std::min(io.DisplaySize.y, 420.0f),
     };
 
     CentralizeNextWindow();
@@ -137,14 +137,14 @@ void InvitationDialogUi::Draw() {
 
         if (send_mode) {
             if (!state->session_id.empty()) {
-                TextWrapped("Session: %s", state->session_id.c_str());
+                TextUnformatted("CrossCreaseNet");
             }
             if (state->user_editable) {
                 TextWrapped("Select friends to invite:");
                 auto& np = Libraries::Np::NpHandler::GetInstance();
                 const auto friend_list = np.GetFriendList(static_cast<s32>(state->user_id));
                 if (friend_list.friends.empty()) {
-                    TextDisabled("No friends available. Add friends from the friends overlay.");
+                    TextDisabled("No friends in NHL 17 right now. Open F3 to check CrossCreaseNet.");
                 } else {
                     SetNextItemWidth(-1.0f);
                     InputTextWithHint("##invitation_friend_filter", "Search friends",
@@ -186,7 +186,7 @@ void InvitationDialogUi::Draw() {
             }
             if (!state->message.empty()) {
                 Spacing();
-                TextWrapped("Message: %s", state->message.c_str());
+                TextWrapped("%s", state->message.c_str());
             }
         } else {
             // RECV: list the pending invitations stashed by NpHandler; the user picks one.

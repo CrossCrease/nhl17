@@ -177,8 +177,8 @@ void InvitationPromptUI::Draw() {
 
     auto& io = ImGui::GetIO();
     const float scale = io.DisplaySize.x / 1920.0f;
-    const float width = 440.0f * scale;
-    const float margin = 20.0f * scale;
+    const float width = std::min(io.DisplaySize.x, std::max(460.0f, 520.0f * scale));
+    const float margin = static_cast<float>(static_cast<int>(20.0f * scale));
 
     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x / 2.0f, margin), ImGuiCond_Always,
                             ImVec2(0.5f, 0.0f));
@@ -225,8 +225,10 @@ void InvitationPromptUI::Draw() {
         }
 
         ImGui::Spacing();
+        ImGui::PushTextWrapPos(0.0f);
         ImGui::TextDisabled(g_focused ? "D-Pad: select   Cross: confirm   Circle/Esc: back to game"
                                       : "Hold Share/Back to respond, or click");
+        ImGui::PopTextWrapPos();
     }
     ImGui::End();
 }
