@@ -20,7 +20,7 @@ the runtime when updating.
 
 ### EASHL career counts (development branch)
 
-With a compatible server on base 1.00, open Player Progression or Club
+With a compatible server on 1.00 or 1.08, open Player Progression or Club
 Progression for career totals. Select a row to inspect it. Back returns to
 the list and Back again returns to the hub. XP rules have not been recovered.
 Locked icons do not represent earned rewards. The runtime reads the original

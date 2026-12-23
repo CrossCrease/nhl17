@@ -39,11 +39,16 @@
       <Line Type="bytes" Address="0x0166b930" Value="e92bb7faff9090909090909090"/>
     </PatchList>
   </Metadata>
-  <!-- Base OTP invite settings have exactly one option. Keep its wire value.
+  <!-- The OTP invite settings have exactly one option. Keep its wire value.
        Quick and custom matches have a two-option list and do not match. -->
   <Metadata Title="NHL 17" Name="CrossCrease private OTP label" Author="CrossCrease" PatchVer="1.0" AppVer="01.00" AppElf="eboot.bin" isEnabled="true">
     <PatchList>
       <Line Type="chunkzip_text" File="databigs/boot.big" Offset="0x00801e00" Find='[&#13;&#10;                        {"value": "1", "label": "TXT_RANKED"}' Replace='[&#13;&#10;                        {"value":"1","label": "TXT_UNRANKED"}'/>
+    </PatchList>
+  </Metadata>
+  <Metadata Title="NHL 17" Name="CrossCrease private OTP label" Author="CrossCrease" PatchVer="1.0" AppVer="01.08" AppElf="eboot.bin" isEnabled="true">
+    <PatchList>
+      <Line Type="chunkzip_text" File="databigs/boot.big" Offset="0x00815bb0" Find='[&#13;&#10;                        {"value": "1", "label": "TXT_RANKED"}' Replace='[&#13;&#10;                        {"value":"1","label": "TXT_UNRANKED"}'/>
     </PatchList>
   </Metadata>
 
@@ -102,7 +107,7 @@
       <Line Type="bytes" Address="0x02bcecd2" Value="e9f183a4fe90"/>
     </PatchList>
   </Metadata>
-  <!-- Base-game progression lists require a selectable row. Show the recorded value
+  <!-- The progression lists require a selectable row. Show the recorded value
        directly while the original badge and XP configuration is unavailable. -->
   <Metadata Title="NHL 17" Name="CrossCrease EASHL career counts" Author="CrossCrease" PatchVer="1.0" AppVer="01.00" AppElf="eboot.bin" isEnabled="true">
     <PatchList>
@@ -125,6 +130,29 @@
       <Line Type="chunkzip_text" File="databigs/boot.big" Offset="0x010ac700" Find="    self.mEntityType = data.playerclubprogression.EntityType and data.playerclubprogression.EntityType or nil" Replace="self.mEntityType=data.playerclubprogression.EntityType local d=self.mData if d.NumTotalBadges==0 then        "/>
       <Line Type="chunkzip_text" File="databigs/boot.big" Offset="0x010ac700" Find="    assert( self.mEntityType ~= nil, &quot;Entity Type can't not be null, it must be CLUB or USER.&quot; )" Replace='d.BadgeGroupList={{BadgeCategoryList={{BadgeCategoryName="Stats unavailable",BadgeList={{       '/>
       <Line Type="chunkzip_text" File="databigs/boot.big" Offset="0x010ac700" Find="    self.mEntityName = data.playerclubprogression.EntityName and data.playerclubprogression.EntityName or nil" Replace='CurrentStatValue="-",PointsValue=0}}}}}} end self.mEntityName=data.playerclubprogression.EntityName          '/>
+    </PatchList>
+  </Metadata>
+  <Metadata Title="NHL 17" Name="CrossCrease EASHL career counts" Author="CrossCrease" PatchVer="1.0" AppVer="01.08" AppElf="eboot.bin" isEnabled="true">
+    <PatchList>
+      <Line Type="chunkzip_text" File="databigs/boot.big" Offset="0x01138d10" Find="local badgeCompletePercent = math.floor((self.mData.NumBadgesEarned / self.mData.NumTotalBadges) * 100)" Replace="--                                                                                                     "/>
+      <Line Type="chunkzip_text" File="databigs/boot.big" Offset="0x01138d10" Find="self.mCategoryData.CompletionPercentage = self.loc.FormatLocString( LOCALIZATIONS.CATEGORY_COMPLETE_PERCENTAGE, { badgeCompletePercent } )" Replace='self.mCategoryData.CompletionPercentage="Career totals"                                                                                   '/>
+      <Line Type="chunkzip_text" File="databigs/boot.big" Offset="0x01138d10" Find="self.mOverallData.MaxLevelVisible   = true" Replace="self.mOverallData.MaxLevelVisible=false   "/>
+      <Line Type="chunkzip_text" File="databigs/boot.big" Offset="0x01138d10" Find='categoryValue = badgeCategory.NumBadgesEarned .. "/" .. badgeCategory.NumTotalBadges' Replace="categoryValue=tostring(badgeCategory.BadgeList[1].CurrentStatValue)                 "/>
+      <Line Type="chunkzip_text" File="databigs/boot.big" Offset="0x01138d10" Find="self.mCategoryList[actualIndex].totalBadgesProgress = badgeCategory.TotalBadgesProgress" Replace="self.mCategoryList[actualIndex].totalBadgesProgress=0                                  "/>
+      <Line Type="chunkzip_text" File="databigs/boot.big" Offset="0x01138d10" Find="local badgeProgress = badge.CurrentStatValue / badge.RequiredStatValue" Replace="local badgeProgress=0                                                 "/>
+      <Line Type="chunkzip_text" File="databigs/boot.big" Offset="0x01138d10" Find="state               = badgeState," Replace="state=BADGE_STATES.LOCKED,       "/>
+      <Line Type="chunkzip_text" File="databigs/boot.big" Offset="0x01138d10" Find="progressText        = self.loc.FormatLocString( LOCALIZATIONS.CATEGORY_UNLOCK_PROGRESS_PERCENTAGE, { lprogressPercentage } )" Replace='progressText=""                                                                                                             '/>
+      <Line Type="chunkzip_text" File="databigs/boot.big" Offset="0x01138d10" Find="self.mGridTitleData.NextBadge = self.mCategoryList[self.mCurrentCategoryIndex].totalBadgesProgress" Replace="self.mGridTitleData.NextBadge=self.mCategoryList[self.mCurrentCategoryIndex].data.categoryValue   "/>
+      <Line Type="chunkzip_text" File="databigs/boot.big" Offset="0x01138d10" Find="self.mGridLevelData.LevelTitle = self.loc.FormatLocString( LOCALIZATIONS.BADGE_NEXT_LEVEL, { actualLevel } )" Replace='self.mGridLevelData.LevelTitle="XP unavailable"                                                             '/>
+      <Line Type="chunkzip_text" File="databigs/boot.big" Offset="0x01138d10" Find="self.mGridLevelData.Experience = self.loc.LocalizeInteger( self.mBadgesGridList[self.mCurrentCategoryIndex][actualLevel].points )" Replace='self.mGridLevelData.Experience=""                                                                                                '/>
+      <Line Type="chunkzip_text" File="databigs/boot.big" Offset="0x01138d10" Find="self.mGridLevelData.LevelTitle = self.loc.FormatLocString( LOCALIZATIONS.BADGE_HIGHLIGHT, { selectedLevel, actualRequirement, actualCategory } )" Replace='self.mGridLevelData.LevelTitle=actualCategory.."  "..self.mGridTitleData.NextBadge                                                              '/>
+      <Line Type="chunkzip_text" File="databigs/boot.big" Offset="0x01138d10" Find="self.mGridLevelData.Experience = self.loc.LocalizeInteger( self.mBadgesGridList[self.mCurrentCategoryIndex][selectedLevel].points )" Replace='self.mGridLevelData.Experience=""                                                                                                  '/>
+      <Line Type="chunkzip_text" File="databigs/boot.big" Offset="0x01138d10" Find='--self.mOverallData.UpcomingBonusLevel = self.loc.LocalizeString( LOCALIZATIONS.OVERALL_UPCOMING_BONUS ) .. ": " ..  self.loc.FormatLocString( LOCALIZATIONS.OVERALL_CURRENT_LEVEL, { 5 } ) --HARCODED / Data missing from service' Replace="--                                                                                                                                                                                                                                "/>
+      <Line Type="chunkzip_text" File="databigs/boot.big" Offset="0x01138d10" Find='--self.mOverallData.UpcomingBonus = "Tier 4 Washroom Upgrade" --HARCODED / Data missing from service' Replace="--                                                                                                  "/>
+      <Line Type="chunkzip_text" File="databigs/boot.big" Offset="0x01138d10" Find='--self.mGridLevelData.Bonus = "Pepsi Center Jumbotron" --HARCODED / Data missing from service' Replace="--                                                                                           "/>
+      <Line Type="chunkzip_text" File="databigs/boot.big" Offset="0x01138d10" Find="    self.mEntityType = data.playerclubprogression.EntityType and data.playerclubprogression.EntityType or nil" Replace="self.mEntityType=data.playerclubprogression.EntityType local d=self.mData if d.NumTotalBadges==0 then        "/>
+      <Line Type="chunkzip_text" File="databigs/boot.big" Offset="0x01138d10" Find="    assert( self.mEntityType ~= nil, &quot;Entity Type can't not be null, it must be CLUB or USER.&quot; )" Replace='d.BadgeGroupList={{BadgeCategoryList={{BadgeCategoryName="Stats unavailable",BadgeList={{       '/>
+      <Line Type="chunkzip_text" File="databigs/boot.big" Offset="0x01138d10" Find="    self.mEntityName = data.playerclubprogression.EntityName and data.playerclubprogression.EntityName or nil" Replace='CurrentStatValue="-",PointsValue=0}}}}}} end self.mEntityName=data.playerclubprogression.EntityName          '/>
     </PatchList>
   </Metadata>
 </Patch>

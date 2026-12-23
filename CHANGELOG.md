@@ -6,11 +6,11 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 - Invite CrossCreaseNet players who are not your friends: VS and Invite show for every available player in the F3 player list and search, and the dressing room picker lists them after your friends. Turn it off under Your ID in F3. Needs a compatible ID service and game server.
 
-- Show Unranked in base 1.00 Play With Friends settings. Retry compressed file overlays with zlib when the first encoding exceeds the original space.
+- Show Unranked in the Play With Friends settings (1.00 and 1.08). Retry compressed file overlays with zlib when the first encoding exceeds the original space.
 
 - Restore Online Team Play invitations for base 1.00 with a compatible server. Share eligible friends between the picker and CrossCreaseNet, label private sessions and preserve recent login callbacks during invite cleanup.
 
-- Show read-only career totals in Player and Club Progression with a compatible base-game server and avoid the empty badge grid lock.
+- Show read-only career totals in Player and Club Progression (1.00 and 1.08) with a compatible server and avoid the empty badge grid lock.
 - Populate the base-game Ranked Online Team Play tile after delayed stats and missing avatar responses.
 
 - Match the on-screen keyboard to the CrossCreaseNet friends panel with rounded keys and keyboard shortcuts.
@@ -18,7 +18,7 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 - Type directly into single-line text dialogs including EASHL Drop-In room chat. Enter submits, Escape cancels and closing the keyboard with Circle no longer backs out of the room.
 
-- Invite CrossCreaseNet friends to your EASHL Drop-In dressing room from F3 or Triangle on base 1.00 with a compatible server.
+- Invite CrossCreaseNet friends to your EASHL Drop-In dressing room from F3 or the invite button with a compatible server (1.00 and 1.08).
 
 - Document how to retry a Drop-In 2v2 invite after both teammates select goalie.
 
