@@ -31,7 +31,7 @@ namespace {
 using Json = nlohmann::json;
 using Reply = CrossCrease::FriendsPanel::Reply;
 
-enum class Victory { None, Ranked, Unranked, ShootoutRanked, ShootoutUnranked };
+enum class Victory { None, Ranked, Unranked, ShootoutRanked, ShootoutUnranked, HutCompetitive };
 std::atomic<Victory> pending_victory{Victory::None};
 
 constexpr auto REPLY_TIMEOUT = std::chrono::seconds(10);
@@ -171,6 +171,8 @@ void OnForfeitWin(std::string_view result) {
         pending_victory.store(Victory::ShootoutRanked);
     } else if (result == "shootout.unranked") {
         pending_victory.store(Victory::ShootoutUnranked);
+    } else if (result == "hut-competitive") {
+        pending_victory.store(Victory::HutCompetitive);
     }
 }
 
@@ -211,12 +213,17 @@ void DrawForfeitWin(float width, float height) {
     const bool shootout =
         victory == Victory::ShootoutRanked || victory == Victory::ShootoutUnranked;
     const bool unranked = victory == Victory::Unranked || victory == Victory::ShootoutUnranked;
-    text(32, 17, ice, shootout ? "ONLINE SHOOTOUT   /   FINAL" : "ONLINE VERSUS   /   FINAL");
+    const bool competitive = victory == Victory::HutCompetitive;
+    text(32, 17, ice,
+         competitive ? "HUT COMPETITIVE SEASONS   /   FINAL"
+         : shootout  ? "ONLINE SHOOTOUT   /   FINAL"
+                     : "ONLINE VERSUS   /   FINAL");
     text(66, 38, IM_COL32_WHITE, "You won by forfeit");
     text(130, 23, IM_COL32_WHITE, "Your opponent quit. The result is recorded as a 1-0 win.");
     text(168, 19, IM_COL32(188, 203, 218, 255),
-         unranked ? "Unranked match. Your ranked record is unchanged."
-                  : "The win counts toward your ranked record.");
+         competitive ? "You get the Round Points for a win."
+         : unranked  ? "Unranked match. Your ranked record is unchanged."
+                     : "The win counts toward your ranked record.");
     text(244, 19, ice, "X   Continue");
 }
 
