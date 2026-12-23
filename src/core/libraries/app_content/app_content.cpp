@@ -593,8 +593,44 @@ int PS4_SYSV_ABI sceAppContentSmallSharedDataUnmount() {
     return ORBIS_OK;
 }
 
-int PS4_SYSV_ABI sceAppContentTemporaryDataFormat() {
-    LOG_ERROR(Lib_AppContent, "(STUBBED) called");
+static constexpr std::string_view TemporaryDataMountPoint = "/temp0";
+
+static std::filesystem::path GetTemporaryDataDir() {
+    auto* param_sfo = Common::Singleton<PSF>::Instance();
+    const auto tid = !title_id.empty() ? title_id : param_sfo->GetString("TITLE_ID").value_or("");
+    return Common::FS::GetUserPath(Common::FS::PathType::TempDataDir) / tid;
+}
+
+int PS4_SYSV_ABI sceAppContentTemporaryDataFormat(const OrbisAppContentMountPoint* mountPoint) {
+    if (!is_initialized) {
+        return ORBIS_APP_CONTENT_ERROR_NOT_INITIALIZED;
+    }
+    if (mountPoint == nullptr) {
+        return ORBIS_APP_CONTENT_ERROR_PARAMETER;
+    }
+    const std::string_view mp{mountPoint->data,
+                              strnlen(mountPoint->data, sizeof(mountPoint->data))};
+    auto* mnt = Common::Singleton<Core::FileSys::MntPoints>::Instance();
+    if (mp != TemporaryDataMountPoint || mnt->GetMount(mp) == nullptr) {
+        LOG_ERROR(Lib_AppContent, "mountPoint = {} is not mounted", mp);
+        return ORBIS_APP_CONTENT_ERROR_NOT_MOUNTED;
+    }
+
+    // The data stays mounted, only its contents go. Games keep files here that they generate
+    // themselves and do not generate again while they exist, so old ones must not survive.
+    const auto temp_dir = GetTemporaryDataDir();
+    std::error_code ec;
+    std::vector<std::filesystem::path> entries;
+    for (std::filesystem::directory_iterator it{temp_dir, ec}, end; !ec && it != end;
+         it.increment(ec)) {
+        entries.push_back(it->path());
+    }
+    u32 failed = 0;
+    for (const auto& entry : entries) {
+        std::filesystem::remove_all(entry, ec);
+        failed += ec ? 1 : 0;
+    }
+    LOG_INFO(Lib_AppContent, "removed {} entries, {} failed", entries.size() - failed, failed);
     return ORBIS_OK;
 }
 
@@ -620,9 +656,7 @@ int PS4_SYSV_ABI sceAppContentTemporaryDataMount2(OrbisAppContentTemporaryDataOp
         return ORBIS_APP_CONTENT_ERROR_PARAMETER;
     }
 
-    auto* param_sfo = Common::Singleton<PSF>::Instance();
-    const auto tid = !title_id.empty() ? title_id : param_sfo->GetString("TITLE_ID").value_or("");
-    const auto mount_temp_dir = Common::FS::GetUserPath(Common::FS::PathType::TempDataDir) / tid;
+    const auto mount_temp_dir = GetTemporaryDataDir();
 
     std::error_code ec;
     if (option == ORBIS_APP_CONTENT_TEMPORARY_DATA_OPTION_FORMAT) {
@@ -630,12 +664,11 @@ int PS4_SYSV_ABI sceAppContentTemporaryDataMount2(OrbisAppContentTemporaryDataOp
     }
     std::filesystem::create_directories(mount_temp_dir, ec);
 
-    static constexpr std::string_view TmpMount = "/temp0";
-    TmpMount.copy(mountPoint->data, TmpMount.size());
-    mountPoint->data[TmpMount.size()] = '\0';
+    TemporaryDataMountPoint.copy(mountPoint->data, TemporaryDataMountPoint.size());
+    mountPoint->data[TemporaryDataMountPoint.size()] = '\0';
 
     auto* mnt = Common::Singleton<Core::FileSys::MntPoints>::Instance();
-    mnt->Mount(mount_temp_dir, std::string{TmpMount});
+    mnt->Mount(mount_temp_dir, std::string{TemporaryDataMountPoint});
 
     LOG_INFO(Lib_AppContent, "option = {}, mountPoint = {}", option, mountPoint->data);
     return ORBIS_OK;

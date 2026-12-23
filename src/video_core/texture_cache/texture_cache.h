@@ -352,6 +352,10 @@ private:
         }
     }
 
+    /// True when the image lies in write-back (onion) memory. Games put textures there that the
+    /// CPU reads after the GPU wrote them; textures only the GPU uses are in garlic memory.
+    static bool IsInCpuCachedMemory(Image& image);
+
     /// Copies image memory back to CPU.
     void DownloadImageMemory(ImageId image_id,
                              DownloadMemoryFlags flags = DownloadMemoryFlags::None);
