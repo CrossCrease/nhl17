@@ -4,6 +4,9 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- Closing the on-screen keyboard with the controller no longer passes the same button press to the game. In Hockey Ultimate Team,
+  Cross on "Done" opened the keyboard again at once, and Circle also left the screen behind it.
+
 - NHL 17 with update 1.08 now gets what 1.00 already had: 60 fps for match intros, replays and stoppages at 60 Hz, and consistent vector math on Windows for online play.
 
 - Fixed menu letters that were sometimes garbled or missing, for example in the Online Versus and Shootout hubs.
