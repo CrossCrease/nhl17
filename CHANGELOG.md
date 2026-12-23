@@ -16,6 +16,15 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 - Prevent light L2 and R2 movements from briefly registering a press below the trigger threshold. Reduce temporary allocations when processing controller bindings.
 
+- Document how to retry a Drop-In 2v2 invite after both teammates select goalie.
+
+- Invite two teams of two through CrossCreaseNet in base-game Online Team Play and EASHL Drop-In. F3 shows when all four players can search.
+
+- CrossCreaseNet offers Online Team Play and EASHL Drop-In challenges for compatible base-game friends through F3.
+
+- Developer tool: `tools/run_nhl17_server.ps1 -BaseOnly` starts the base game (1.00) against a
+  test server, so online modes can be tested on 1.00, the version most players run.
+
 ## 0.4.21 — Smoother match scenes, faster texture loading and F8 faceoff reports
 
 - NHL 17 1.00 now targets 60 fps for match intros, replays and stoppages at 60 Hz. In paced and ready modes, a short recovery window lets slightly late cinematic frames finish.
