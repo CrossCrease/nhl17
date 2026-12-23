@@ -31,7 +31,7 @@ namespace {
 using Json = nlohmann::json;
 using Reply = CrossCrease::FriendsPanel::Reply;
 
-enum class Victory { None, Ranked, Unranked, ShootoutRanked, ShootoutUnranked, HutCompetitive, HutSeason, HutPlayoffs };
+enum class Victory { None, Ranked, Unranked, ShootoutRanked, ShootoutUnranked, HutCompetitive, HutSeason, HutPlayoffs, HutDraft };
 std::atomic<Victory> pending_victory{Victory::None};
 
 constexpr auto REPLY_TIMEOUT = std::chrono::seconds(10);
@@ -177,6 +177,8 @@ void OnForfeitWin(std::string_view result) {
         pending_victory.store(Victory::HutSeason);
     } else if (result == "hut-playoffs") {
         pending_victory.store(Victory::HutPlayoffs);
+    } else if (result == "hut-draft") {
+        pending_victory.store(Victory::HutDraft);
     }
 }
 
@@ -221,6 +223,7 @@ void DrawForfeitWin(float width, float height) {
          victory == Victory::HutCompetitive ? "HUT COMPETITIVE SEASONS   /   FINAL"
          : victory == Victory::HutSeason    ? "HUT ONLINE SEASONS   /   FINAL"
          : victory == Victory::HutPlayoffs  ? "HUT PLAYOFFS   /   FINAL"
+         : victory == Victory::HutDraft     ? "DRAFT CHAMPIONS   /   FINAL"
          : shootout                         ? "ONLINE SHOOTOUT   /   FINAL"
                                             : "ONLINE VERSUS   /   FINAL");
     text(66, 38, IM_COL32_WHITE, "You won by forfeit");
@@ -229,6 +232,7 @@ void DrawForfeitWin(float width, float height) {
          victory == Victory::HutCompetitive ? "You get the Round Points for a win."
          : victory == Victory::HutSeason    ? "The win counts in your season."
          : victory == Victory::HutPlayoffs  ? "The win counts in your playoffs."
+         : victory == Victory::HutDraft     ? "The win counts in your draft."
          : unranked ? "Unranked match. Your ranked record is unchanged."
                     : "The win counts toward your ranked record.");
     text(244, 19, ice, "X   Continue");

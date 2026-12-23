@@ -10,7 +10,7 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 - Join a custom match from the main menu with one acceptance in CrossCreaseNet.
 
 - Accept a custom invite from any Online Versus hub tile.
-- Show a confirmed forfeit win when an opponent quits during Online Versus, Online Shootout, HUT Online Seasons and Playoffs or HUT Competitive Seasons. Keep the connection message for disconnects.
+- Show a confirmed forfeit win when an opponent quits during Online Versus, Online Shootout, HUT Online Seasons and Playoffs, Draft Champions or HUT Competitive Seasons. Keep the connection message for disconnects.
 
 - Let the host set Custom Match rules. Guests can accept and search from the Online Versus hub with a compatible CrossCrease server.
 
