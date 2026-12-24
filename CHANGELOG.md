@@ -4,6 +4,9 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- The player profile window (View Profile on a leaderboard) keeps the controller until it is closed, and Circle closes it.
+  Before, every press also reached the menu behind it: Cross opened a menu tile, and the window stayed open.
+
 ## 0.4.22 — Club logos, Custom Match invites, sign back in without a restart and clean menu text
 
 - Club logos now show in the TV-style banners of EASHL club matches: the intro, the player banners and the end of the game.
