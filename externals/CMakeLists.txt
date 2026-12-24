@@ -301,6 +301,14 @@ set(UPNPC_NO_INSTALL ON CACHE BOOL "" FORCE)
 add_subdirectory(miniupnp/miniupnpc)
 endif()
 
+# Opus (voice chat)
+set(OPUS_BUILD_SHARED_LIBRARY OFF)
+set(OPUS_BUILD_PROGRAMS OFF)
+set(OPUS_BUILD_TESTING OFF)
+set(OPUS_INSTALL_PKG_CONFIG_MODULE OFF)
+set(OPUS_INSTALL_CMAKE_CONFIG_MODULE OFF)
+add_subdirectory(opus EXCLUDE_FROM_ALL)
+
 # minimp3
 add_library(minimp3 INTERFACE)
 target_include_directories(minimp3 INTERFACE minimp3)

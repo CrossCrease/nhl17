@@ -3,6 +3,7 @@
 //
 //   crosscrease-nhl17 play -Game <eboot.bin> -DataDirectory <folder> [-ServerAddress <host>] [-OnlineId <id>] [-BaseOnly]
 //                          [-Resolution 720p|900p|1080p|1440p] [-FrameRate 60|120] [-Scaling default|off|fsr|sharp] [-Presentation paced|ready] [-RecoverLateFlips] [-TimingLog]
+//                          [-VoiceChat off|listen|on]
 //   crosscrease-nhl17 rename -OnlineId <id> -NewOnlineId <id> [-ServerAddress <host>]
 //
 // "play" does what tools\run_nhl17_online.ps1 (with run_nhl17.ps1) does for a player's data folder, and
@@ -66,6 +67,7 @@ namespace CrossCrease.Nhl17
             if (command == "play") return Play(args);
             const string usage = "Usage:\n  crosscrease-nhl17 play -Game <eboot.bin> -DataDirectory <folder> [-ServerAddress <host>] [-OnlineId <id>] [-BaseOnly]\n" +
                 "                         [-Resolution 720p|900p|1080p|1440p] [-FrameRate 60|120] [-Scaling default|off|fsr|sharp] [-Presentation paced|ready] [-RecoverLateFlips] [-TimingLog]\n" +
+                "                         [-VoiceChat off|listen|on]\n" +
                 "  crosscrease-nhl17 rename -OnlineId <id> -NewOnlineId <id> [-ServerAddress <host>]";
             Console.Error.WriteLine(usage);
             return 2;
@@ -214,6 +216,8 @@ namespace CrossCrease.Nhl17
             if (Array.IndexOf(new[] { "default", "off", "fsr", "sharp" }, scaling) < 0) throw new Failure("Invalid scaling mode.");
             string presentation = (Option(options, "Presentation") ?? "").ToLowerInvariant();
             if (presentation != "" && presentation != "ready" && presentation != "paced") throw new Failure("Invalid presentation mode.");
+            string voiceChat = (Option(options, "VoiceChat") ?? "").ToLowerInvariant();
+            if (voiceChat != "" && voiceChat != "off" && voiceChat != "listen" && voiceChat != "on") throw new Failure("Invalid voice chat mode.");
             bool recoverLateFlips = options.ContainsKey("RecoverLateFlips") && frameRateText == "120";
             bool timingLog = options.ContainsKey("TimingLog");
             int frameRate = int.Parse(frameRateText, CultureInfo.InvariantCulture);
@@ -364,6 +368,7 @@ namespace CrossCrease.Nhl17
                 foreach (var name in new[] { "SHADPS4_LOG_FRAME_STATS", "SHADPS4_PROFILE_SCOPES", "SHADPS4_NET_CAPTURE_DIR", "CROSSCREASE_SETTING_PASSWORD" })
                     environment.Remove(name);
                 if (presentation != "") environment["SHADPS4_PRESENT_TIMING"] = presentation;
+                if (voiceChat != "") environment["CROSSCREASE_VOICE_CHAT"] = voiceChat;
                 if (recoverLateFlips) environment["SHADPS4_RECOVER_LATE_FLIPS"] = "1";
                 if (timingLog)
                 {

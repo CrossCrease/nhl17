@@ -2096,6 +2096,7 @@ s32 PS4_SYSV_ABI sceNetRecvfrom(OrbisNetId s, void* buf, u64 len, s32 flags, Orb
         CountTraffic(s, false, r);
         if (addr != nullptr && paddrlen != nullptr) {
             NoteP2PPeer(s, false, addr, *paddrlen);
+            NoteMatchDatagram(addr, *paddrlen);
         }
         GetNetCapture().Write("recv", s, r, flags,
                               addr != nullptr && paddrlen != nullptr

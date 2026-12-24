@@ -22,6 +22,7 @@ param(
     # Emulated display refresh. 120 targets up to 120 displayed frames per second.
     [ValidateSet('default', 'off', 'fsr', 'sharp')][string]$Scaling = 'default',
     [ValidateSet('paced', 'ready')][string]$Presentation,
+    [ValidateSet('off', 'listen', 'on')][string]$VoiceChat,
     [switch]$RecoverLateFlips,
     [switch]$TimingLog,
     [ValidateSet(60, 120)][int]$FrameRate = 60
@@ -140,6 +141,7 @@ if ($DisableOverlays) {
     $values.VK_LOADER_LAYERS_DISABLE = '~implicit~'
 }
 if ($Presentation) { $values.SHADPS4_PRESENT_TIMING = $Presentation.ToLowerInvariant() }
+if ($VoiceChat) { $values.CROSSCREASE_VOICE_CHAT = $VoiceChat.ToLowerInvariant() }
 if ($RecoverLateFlips -and $FrameRate -eq 120) { $values.SHADPS4_RECOVER_LATE_FLIPS = '1' }
 if ($TimingLog) {
     $values.SHADPS4_LOG_FRAME_STATS = '1'
