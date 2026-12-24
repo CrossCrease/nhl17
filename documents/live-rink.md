@@ -640,8 +640,11 @@ shootout. Both clients reported the same players; the server confirmed the feed.
 
 - Ice time, shots, plus/minus, penalty minutes, hits and faceoffs taken of all 36 skaters equal the game's Box Score
   (ice time within the last second: the feed stopped just before the end).
-- The last snapshot also had both goalies with the other team's shots (11 and 18). Goals, assists and goals against stayed 0,
-  because nobody scored before the shootout, so they are not checked on 1.08. No pass was completed either.
+- The last snapshot also had both goalies with the other team's shots (11 and 18).
+- A second match, Anaheim against Anaheim, ended 1-0. The scorer, plus/minus on both sides and ice time equal the Box Score
+  ("N. Ritchie (1) (Unassisted)"), and players with the same name and number on both teams stay apart.
+- Not seen on 1.08: an assist, a goal against a goalie in the net, a completed pass. They are read by the game's own variable
+  names, as the checked ones are.
 - Buffalo's skaters add up to 10 shots, the team total is 11. The game's own page has the same difference.
 - `offsides`, `ppChances` and the whole match's four penalties were right. The double minor was sent as 5 minutes: fixed, see
   the severity list above.
