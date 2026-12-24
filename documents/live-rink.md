@@ -643,8 +643,12 @@ shootout. Both clients reported the same players; the server confirmed the feed.
 - The last snapshot also had both goalies with the other team's shots (11 and 18).
 - A second match, Anaheim against Anaheim, ended 1-0. The scorer, plus/minus on both sides and ice time equal the Box Score
   ("N. Ritchie (1) (Unassisted)"), and players with the same name and number on both teams stay apart.
-- Not seen on 1.08: an assist, a goal against a goalie in the net, a completed pass. They are read by the game's own variable
-  names, as the checked ones are.
+- A private Online Team Play game (San Jose at Pittsburgh, 1-0): goal, both assists, passes and Murray's goal against equal the
+  Box Score ("J. Pavelski (1) (P. Martin, J. Thornton)").
+- In that game, the second of a session, all names were missing until the first intermission. At the start of a match
+  `Player_LastName` still holds the players of the match before; their names were found and the search was not repeated. It
+  now runs again when the players change. Checked: Anaheim against Anaheim, then Buffalo at Carolina in the same
+  session, all names there from the first report with player numbers.
 - Buffalo's skaters add up to 10 shots, the team total is 11. The game's own page has the same difference.
 - `offsides`, `ppChances` and the whole match's four penalties were right. The double minor was sent as 5 minutes: fixed, see
   the severity list above.
