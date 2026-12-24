@@ -254,6 +254,10 @@ namespace CrossCrease.Nhl17
             overrides["_pack"] = Text(connection, "pack");
             overrides["_server"] = server;
             overrides[Text(connection, "redirector_hostname")] = server;
+            // EA's own servers, which the game still calls at start-up and when a match link fails: they lead to this
+            // PC, where nothing answers, so nothing reaches EA.
+            foreach (var name in new[] { "rl.data.ea.com", "pin-river.data.ea.com", "gosca.ea.com", "demangler.ea.com" })
+                overrides[name] = "127.0.0.1";
             WriteJson(hostOverrides, overrides);
 
             // Missing defaults are seeded first so there is a profile to back up.
