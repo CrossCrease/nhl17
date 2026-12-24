@@ -160,6 +160,26 @@ constexpr u16 PENALTY_CALLED = 62, PENALTY_WHISTLE = 67;
 constexpr u64 EVENT_CLOCK = 0x26; // int16
 constexpr u64 PENALTY_DELAYED = 0x2e, PENALTY_PLAYER = 0x30, PENALTY_INFRACTION = 0x34,
               PENALTY_SEVERITY = 0x36; // 16 bits each
+
+// What the game itself adds to a player's penalty minutes (1.00 0x39506, 1.08 0x39466).
+constexpr s32 PenaltyMinutes(u32 severity) {
+    switch (severity) {
+    case 1: // minor
+        return 2;
+    case 2: // double minor
+        return 4;
+    case 4: // major
+    case 8: // match penalty
+        return 5;
+    case 0x10: // misconducts
+    case 0x20:
+    case 0x40:
+        return 10;
+    default: // 0x80 penalty shot
+        return 0;
+    }
+}
+static_assert(PenaltyMinutes(1) == 2 && PenaltyMinutes(2) == 4 && PenaltyMinutes(4) == 5);
 using EventClock = s16;
 constexpr size_t EVENT_SIZE = 0x40, MAX_EVENTS = 20000, MAX_PENALTIES = 60;
 constexpr int EVENT_PLAYERS = 20; // a team
@@ -818,10 +838,7 @@ bool ReadPenalties(u64 base, const Layout& l, s64 ms, std::vector<Penalty>* pena
         if (player >= 2 * EVENT_PLAYERS) {
             continue;
         }
-        // Minor 2, double minor 4, major 5, misconduct 10, game misconduct 10, penalty shot 0.
-        const s32 minutes = ((severity & 1) ? 2 : 0) + ((severity & 0x20) ? 4 : 0) +
-                            ((severity & 2) ? 5 : 0) + ((severity & 4) ? 10 : 0) +
-                            ((severity & 8) ? 10 : 0);
+        const s32 minutes = PenaltyMinutes(severity);
         const s32 team = player / EVENT_PLAYERS;
         (get(PENALTY_DELAYED, u16{}) != 0 ? waiting : given)
             .push_back({ms, period, seconds * TICKS_PER_SECOND, team,

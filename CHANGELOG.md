@@ -4,6 +4,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- Live rink: a double minor now shows as 4 minutes (before: 5), a major as 5 (before: 10), and a penalty shot adds none.
+
 ## 0.4.22 — Club logos, Custom Match invites, sign back in without a restart and clean menu text
 
 - Club logos now show in the TV-style banners of EASHL club matches: the intro, the player banners and the end of the game.
