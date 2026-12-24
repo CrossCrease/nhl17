@@ -156,8 +156,11 @@ as the clock shows them).
 
 The reader does what the box score code does: it lists the 62 events; for a delayed one it takes the
 clock of the next 67. Player = team * 20 + slot; his place in the `Player_*` variables is
-1 + team * 40 + slot. Severity bits: 1 minor (2 min), 2 major (5), 4 misconduct (10), 8 game
-misconduct (10), 0x10 penalty shot (0), 0x20 double minor (4).
+1 + team * 40 + slot. Severity: 1 minor (2 min), 2 double minor (4), 4 major (5), 8 match penalty (5),
+0x10, 0x20 and 0x40 misconducts (10), 0x80 penalty shot (0). These are not the flags of the rules
+setting above. Source: the code that adds a player's penalty minutes (1.00 0x39506 with the table at
+0x306ad20, 1.08 0x39466 with the table at 0x30e0b40). Up to 0.4.22 the reader took 2 for a major: in a 1.08
+match on 2026-12-24 it sent 5 minutes for "High Sticking (Double Minor)", which the game counted as 4.
 
 Infractions 1-27: abuse of official, attempt to injure, boarding, charging, checking from behind,
 cross-checking, delay of game, diving, elbowing, fighting, instigator, game misconduct, goaltender
@@ -629,3 +632,17 @@ The test used delayed delivery and HTTP range reads on loopback with
 existing video. It does not measure renderer throughput or internet
 latency. The public website has no video player in the deployed Matches
 script. No deployment or production test.
+
+## Players' numbers on 1.08, online (2026-12-24)
+
+Ranked Online Versus, Anaheim against Buffalo, two muted 1.08 clients (Precise), 60 fps throughout, three periods, overtime and
+shootout. Both clients reported the same players; the server confirmed the feed.
+
+- Ice time, shots, plus/minus, penalty minutes, hits and faceoffs taken of all 36 skaters equal the game's Box Score
+  (ice time within the last second: the feed stopped just before the end).
+- The last snapshot also had both goalies with the other team's shots (11 and 18). Goals, assists and goals against stayed 0,
+  because nobody scored before the shootout, so they are not checked on 1.08. No pass was completed either.
+- Buffalo's skaters add up to 10 shots, the team total is 11. The game's own page has the same difference.
+- `offsides`, `ppChances` and the whole match's four penalties were right. The double minor was sent as 5 minutes: fixed, see
+  the severity list above.
+- In 589 snapshots the skaters' hits, blocked shots and faceoffs won always equalled the team totals.

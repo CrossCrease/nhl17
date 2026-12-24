@@ -7,6 +7,9 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 - The live rink reports every skater's and goalie's own numbers: goals, assists, shots, hits, saves and more. Needs a
   game server with player stats.
 
+- Live rink: a double minor now shows as 4 minutes (before: 5), a major as 5 (before: 10) and
+  a misconduct as 10.
+
 ## 0.4.22 — Club logos, Custom Match invites, sign back in without a restart and clean menu text
 
 - Club logos now show in the TV-style banners of EASHL club matches: the intro, the player banners and the end of the game.
