@@ -254,43 +254,39 @@ bool PipelineCache::LoadPipelineStage(Serialization::Archive& ar, size_t stage) 
         return false;
     }
 
-    std::vector<u32> spv{};
-    Storage::DataBase::Instance().Load(Storage::BlobType::ShaderBinary,
-                                       fmt::format("{:#018x}_{}", program->info.pgm_hash, perm_idx),
-                                       spv);
-    if (spv.empty()) {
-        return false;
-    }
-
-    // Permutation hash depends on shader variation index. To prevent collisions, we need insert it
-    // at the exact position rather than append
-
+    const auto hash = program->info.pgm_hash;
+    auto it_pgm = program_cache.find(hash);
     vk::ShaderModule module{};
-
-    auto [it_pgm, new_program] = program_cache.try_emplace(program->info.pgm_hash);
-    if (new_program) {
-        module = CompileSPV(spv, instance.GetDevice());
-        it_pgm.value() = std::move(program);
-    } else {
-        const auto& it = std::ranges::find(it_pgm.value()->modules, spec, &Program::Module::spec);
-        if (it != it_pgm.value()->modules.end()) {
-            // A matching permutation is valid only at its original index. A different index means
-            // the store holds entries from more than one cache generation, so this pipeline is
-            // left to compile at runtime.
-            const auto idx = std::distance(it_pgm.value()->modules.begin(), it);
+    if (it_pgm != program_cache.end()) {
+        const auto& variants = it_pgm.value()->modules;
+        const auto it = std::ranges::find(variants, spec, &Program::Module::spec);
+        if (it != variants.end()) {
+            const auto idx = std::distance(variants.begin(), it);
             if (perm_idx != idx) {
                 LOG_WARNING(Render_Vulkan,
                             "Cached permutation {} of {}_{:x} conflicts with index {}, skipping "
                             "preload",
-                            perm_idx, program->info.hw_stage, program->info.pgm_hash, idx);
+                            perm_idx, program->info.hw_stage, hash, idx);
                 return false;
             }
             module = it->module;
-        } else {
-            module = CompileSPV(spv, instance.GetDevice());
         }
     }
-    it_pgm.value()->InsertPermut(module, std::move(spec), perm_idx);
+
+    if (!module) {
+        std::vector<u32> spv;
+        Storage::DataBase::Instance().Load(Storage::BlobType::ShaderBinary,
+                                           fmt::format("{:#018x}_{}", hash, perm_idx), spv);
+        if (spv.empty()) {
+            return false;
+        }
+        module = CompileSPV(spv, instance.GetDevice());
+        if (it_pgm == program_cache.end()) {
+            it_pgm = program_cache.try_emplace(hash, std::move(program)).first;
+        }
+        spec.info = &it_pgm.value()->info;
+        it_pgm.value()->InsertPermut(module, std::move(spec), perm_idx);
+    }
 
     infos[stage] = &it_pgm.value()->info;
     modules[stage] = module;

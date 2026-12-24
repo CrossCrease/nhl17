@@ -32,6 +32,8 @@ namespace Core {
 
 // Windows static guest red-zone protection
 struct RedZonePatchResult {
+    u64 estimate_count{};
+    u64 patched_estimate_count{};
     u64 function_count{};
     u64 instruction_count{};
     u64 red_zone_function_count{};
@@ -50,6 +52,8 @@ struct RedZonePatchResult {
     u64 uncovered_unsupported_cpu_patch_instruction_count{};
 
     RedZonePatchResult& operator+=(const RedZonePatchResult& other) {
+        estimate_count += other.estimate_count;
+        patched_estimate_count += other.patched_estimate_count;
         function_count += other.function_count;
         instruction_count += other.instruction_count;
         red_zone_function_count += other.red_zone_function_count;
@@ -80,6 +84,10 @@ void RegisterPatchModule(void* module_ptr, u64 module_size, void* trampoline_are
 void PrePatchInstructions(u64 segment_addr, u64 segment_size);
 
 // Windows static guest red-zone protection
+RedZonePatchResult PatchDeterministicEstimates(u64 segment_addr, u64 segment_size,
+                                               std::span<const uintptr_t> function_starts,
+                                               bool red_zone_protection);
+
 /// Keeps Windows exception dispatch outside live guest red zones at faultable memory accesses.
 RedZonePatchResult PatchRedZoneMemoryInstructions(u64 segment_addr, u64 segment_size,
                                                   std::span<const uintptr_t> function_starts);

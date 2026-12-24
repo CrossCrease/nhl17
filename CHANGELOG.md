@@ -4,33 +4,78 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
-- Document NHL 17 replay slot checks and local playback verification.
+- The live rink reports every skater's and goalie's own numbers: goals, assists, shots, hits, saves and more. Needs a
+  game server with player stats.
 
-- Record live online goal extraction and frame timing tests.
+## 0.4.22 — Club logos, Custom Match invites, sign back in without a restart and clean menu text
 
-- Document scoreless Action Tracker rendering and local standby timings.
+- Club logos now show in the TV-style banners of EASHL club matches: the intro, the player banners and the end of the game.
+  Before, there was a block of coloured noise or nothing at all. The game draws these logos on the graphics card and saves them
+  as temporary files, but the runtime never passed the finished picture back to the game. Broken files from earlier sessions are
+  cleared at the next start.
+- Going online again after a lost connection works without restarting the game. The game unloads its sign-in module after each
+  sign-in and loads it again for the next one; the runtime ignored the unload, so the second sign-in hung on "Online Versus".
 
-- Record camera validation, five private goal clips and archive playback checks.
+- Closing the on-screen keyboard with the controller no longer passes the same button press to the game. In Hockey Ultimate Team,
+  Cross on "Done" opened the keyboard again at once, and Circle also left the screen behind it.
 
-- Document recovery and private rendering of native Online Versus goals.
+- Accepting or leaving an invitation with the controller no longer passes the same button press to the game.
+  Inside Hockey Ultimate Team it opened the selected tile and the game stayed on "Joining invite".
 
-- Record bench mapping checks and local upload timing during online play.
+- The invitation window of Play a Friend no longer draws the message over its buttons, and an incoming
+  invitation shows its whole hint on small windows.
 
-- Record automatic cross-period replay selection, cache checks and local playback verification.
+- Join a custom match from the main menu with one acceptance in CrossCreaseNet.
 
-- Document offline Action Tracker receiver validation and gameplay timing with concurrent rendering and local clip delivery.
+- Accept a custom invite from any Online Versus hub tile.
+- Show a confirmed forfeit win when an opponent quits during Online Versus, Online Shootout, HUT Online Seasons and Playoffs, Draft Champions or HUT Competitive Seasons. Keep the connection message for disconnects.
 
-- Record NHL 17 in-match replay extraction timing, circular recording recovery and substitution checks.
+- Let the host set Custom Match rules. Guests can accept and search from the Online Versus hub with a compatible CrossCrease server.
 
-- Document the first isolated cross-session Action Tracker goal playback and indexing measurements.
+- Invite a friend to Custom Match through CrossCreaseNet in NHL 17 1.00 and 1.08.
+- Invite CrossCreaseNet players who are not your friends: VS and Invite show for every available player in the F3 player list and search, and the dressing room picker lists them after your friends. Turn it off under Your ID in F3. Needs a compatible ID service and game server.
 
-- Document the offline replay pose mapping tests and playback limitations.
+- Show Unranked in the Play With Friends settings (1.00 and 1.08). Retry compressed file overlays with zlib when the first encoding exceeds the original space.
 
-- Document the verified replay scene timing and limits of automatic goal extraction.
+- Restore Online Team Play invitations for base 1.00 with a compatible server. Share eligible friends between the picker and CrossCreaseNet, label private sessions and preserve recent login callbacks during invite cleanup.
 
-- Report skater and goalie box scores alongside goals and assists on the live rink.
+- Show read-only career totals in Player and Club Progression (1.00 and 1.08) with a compatible server and avoid the empty badge grid lock.
+- Populate the base-game Ranked Online Team Play tile after delayed stats and missing avatar responses.
 
-- Report individual goals and assists for players with points. Verified in offline Play Now 1.00 with Action Tracker. Requires scoring support on the server.
+- Match the on-screen keyboard to the CrossCreaseNet friends panel with rounded keys and keyboard shortcuts.
+- Use CrossCreaseNet in online notifications, friends, settings and store labels.
+
+- Type directly into single-line text dialogs including EASHL Drop-In room chat. Enter submits, Escape cancels and closing the keyboard with Circle no longer backs out of the room.
+
+- Invite CrossCreaseNet friends to your EASHL Drop-In dressing room from F3 or the invite button with a compatible server (1.00 and 1.08).
+
+- Document how to retry a Drop-In 2v2 invite after both teammates select goalie.
+
+- Invite two teams of two through CrossCreaseNet in base-game Online Team Play and EASHL Drop-In. F3 shows when all four players can search.
+
+- CrossCreaseNet offers Online Team Play and EASHL Drop-In challenges for compatible base-game friends through F3.
+
+- Developer tool: `tools/run_nhl17_server.ps1 -BaseOnly` starts the base game (1.00) against a
+  test server, so online modes can be tested on 1.00, the version most players run.
+
+- NHL 17 with update 1.08 now gets what 1.00 already had: 60 fps for match intros, replays and stoppages at 60 Hz, and consistent vector math on Windows for online play.
+
+- Fixed menu letters that were sometimes garbled or missing, for example in the Online Versus and Shootout hubs.
+  The game writes letters into a text texture while the runtime uploads it, and such a write could be lost for good. Writes just before
+  the upload are caught now too. The same now goes for textures whose smaller sizes are merged right after the upload.
+
+- Both 120 fps modes target full refresh in menus and real-time cutscenes. Limit late-frame recovery to the first third of a refresh to reduce closely spaced frames.
+- Reuse texture view information for unchanged image descriptors.
+- Correct the online frame rate guidance after testing 60 and 120 Hz clients together on 1.00.
+
+- Prevent light L2 and R2 movements from briefly registering a press below the trigger threshold. Reduce temporary allocations when processing controller bindings.
+
+## 0.4.21 — Smoother match scenes, faster texture loading and F8 faceoff reports
+
+- NHL 17 1.00 now targets 60 fps for match intros, replays and stoppages at 60 Hz. In paced and ready modes, a short recovery window lets slightly late cinematic frames finish.
+- Reduce rendering stalls with faster texture lookups, parallel uploads, fewer shader cache reads, shared GPU allocations and reuse of current GPU readbacks. Optional timing logs now show frame-rate changes.
+- Press F8 once at the main menu on Windows with NHL 17 1.00 to record a local faceoff report. Both players can save a report after closing the game to compare Game Style, puck drops, player movement and online sync. Nothing is uploaded automatically.
+- Use consistent vector math on Windows for NHL 17 1.00. Mixed-CPU online play still needs testing.
 
 - Discord shows the match mode above the live score and period. The home team comes first. If either abbreviation is unavailable, the score uses Home and Away.
 - With a compatible game server, players can opt in to show their one-on-one Online Versus opponent on Discord. Set General.crosscrease_discord_opponents to true in user/config.json while the game is closed. This setting is off by default.
@@ -46,6 +91,9 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 - Discord shows the game cover, CrossCrease badge, 'Plays on CrossCrease' and elapsed time. This is on by default after updating when Discord Desktop is running and activity sharing is allowed. To opt out for this game, set General.crosscrease_discord_presence to false in user/config.json while the game is closed.
 - The runtime log is now nhl17_log.txt and includes CPU and GPU details. Launch and runtime logs hide personal paths.
 
+## 0.4.20-intel.amd.cpu.1 - Intel and AMD online sync test
+
+- Both players should select this test runtime and turn off the game update. Match synchronization still needs a two-PC test.
 ## 0.4.19 — Less input lag, look for a match in F3, every stat on the live rink
 
 - **F3 panel: look for a match and chat with anyone.** The CrossCreaseNet friends panel is updated to 0.2.0: "Look for a match" posts that you want an Online Versus game, everyone's panel lists the posts with a Play button, and the poster gets Accept/Decline; you can also message players who are not your friends, with a setting to turn that off (on by default). Also fixes the game closing when "Make a sign-in code" or "Disconnect Discord" was clicked in the account page (panel f758d34). Checked on 1.00 with two clients against a local server and test ID service: chat both ways, the setting and the sign-in code without a crash, a post and Play arriving as Accept/Decline.

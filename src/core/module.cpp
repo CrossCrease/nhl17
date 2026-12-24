@@ -3,6 +3,7 @@
 
 #include <fmt/format.h>
 #include "common/alignment.h"
+#include "common/elf_info.h"
 #include "common/arch.h"
 #include "common/assert.h"
 #include "common/logging/log.h"
@@ -105,6 +106,35 @@ s32 Module::Start(u64 args, const void* argp, void* param) {
     return reinterpret_cast<EntryFunc>(addr)(args, argp, param);
 }
 
+s32 Module::Stop(u64 args, const void* argp, void* param) {
+    LOG_INFO(Core_Linker, "Module stopped : {}", name);
+    if (dynamic_info.fini_virtual_addr == 0) {
+        return 0;
+    }
+    const VAddr addr = dynamic_info.fini_virtual_addr + GetBaseAddress();
+    return reinterpret_cast<EntryFunc>(addr)(args, argp, param);
+}
+
+void Module::RestoreWritableSegments() {
+    const auto elf_pheader = elf.GetProgramHeader();
+    for (const auto& phdr : elf_pheader) {
+        if (phdr.p_type != PT_LOAD || (phdr.p_flags & PF_WRITE) == 0 || phdr.p_memsz == 0) {
+            continue;
+        }
+        const VAddr segment_vaddr = base_virtual_addr + phdr.p_vaddr;
+        std::memset(std::bit_cast<void*>(segment_vaddr), 0, phdr.p_memsz);
+        elf.LoadSegment(segment_vaddr, phdr.p_offset, phdr.p_filesz);
+
+        // The file's data is not relocated: have the linker relocate this segment again.
+        const u32 num_relocs = dynamic_info.relocation_table_size / sizeof(elf_relocation);
+        ForEachRelocation([&](elf_relocation* rel, u32 i, bool is_jmp_rel) {
+            if (rel->rel_offset >= phdr.p_vaddr && rel->rel_offset < phdr.p_vaddr + phdr.p_memsz) {
+                ClearRelaBit((is_jmp_rel ? num_relocs : 0) + i);
+            }
+        });
+    }
+}
+
 void Module::LoadModuleToMemory(u32& max_tls_index) {
     static constexpr size_t BlockAlign = 0x1000;
     static constexpr u64 TrampolineSize = 8_MB;
@@ -184,8 +214,13 @@ void Module::LoadModuleToMemory(u32& max_tls_index) {
     // useful because Windows uses it for guest red-zone protection, and macOS to apply its CPU
     // patches, but now used on all OSes to patch 4-byte instructions
 #if defined(_WIN32)
-    const bool use_static_patching = WindowsGuestRedZoneProtection::IsStaticPatchingEnabled();
+    const auto& game = Common::ElfInfo::Instance();
+    const bool exact_math = is_executable && game.GameSerial() == "CUSA04326" &&
+                            (game.AppVer() == "01.00" || game.AppVer() == "01.08");
+    const bool use_static_patching =
+        exact_math || WindowsGuestRedZoneProtection::IsStaticPatchingEnabled();
 #else
+    constexpr bool exact_math = false;
     constexpr bool use_static_patching = true;
 #endif
     std::vector<std::pair<VAddr, u64>> executable_segments;
@@ -385,10 +420,19 @@ void Module::LoadModuleToMemory(u32& max_tls_index) {
         const bool red_zone_protection = WindowsGuestRedZoneProtection::IsStaticPatchingEnabled();
         RedZonePatchResult total{};
         for (const auto& [segment_addr, segment_size] : executable_segments) {
+            if (exact_math) {
+                total += PatchDeterministicEstimates(segment_addr, segment_size, function_starts,
+                                                     red_zone_protection);
+                continue;
+            }
             total +=
                 red_zone_protection
                     ? PatchRedZoneMemoryInstructions(segment_addr, segment_size, function_starts)
                     : PatchCpuInstructionsStatically(segment_addr, segment_size, function_starts);
+        }
+        if (exact_math) {
+            LOG_WARNING(Core_Linker, "CrossCrease CPU sync: {}/{} decoded vector estimates replaced",
+                        total.patched_estimate_count, total.estimate_count);
         }
         if (total.function_count == 0) {
             if (!executable_segments.empty()) {
@@ -428,7 +472,7 @@ void Module::LoadModuleToMemory(u32& max_tls_index) {
                     total.unrelocatable_memory_instruction_count,
                     total.unsupported_cpu_patch_instruction_count);
             }
-        } else {
+        } else if (!exact_math) {
             LOG_INFO(Core_Linker,
                      "Static CPU patching for {}: {} functions, {} instructions patched in place, "
                      "{}/{} short instructions relocated ({} left to the exception handler); "

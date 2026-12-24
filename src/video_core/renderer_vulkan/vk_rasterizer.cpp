@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: Copyright 2024-2026 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <cstring>
 #include "common/debug.h"
-#include "common/performance_scope.h"
+#include "video_core/command_profile.h"
 #include "core/debug_state.h"
 #include "core/emulator_settings.h"
 #include "core/memory.h"
@@ -184,7 +185,7 @@ void Rasterizer::EliminateFastClear() {
 }
 
 void Rasterizer::Draw(bool is_indexed, u32 index_offset) {
-    PERFORMANCE_SCOPE("RecordDraw");
+    COMMAND_SCOPE("RecordDraw", draws);
     RENDERER_TRACE;
 
     scheduler.ResumeThreadedRecording();
@@ -330,7 +331,7 @@ void Rasterizer::DrawIndirect(bool is_indexed, VAddr arg_address, u32 offset, u3
 }
 
 void Rasterizer::DispatchDirect() {
-    PERFORMANCE_SCOPE("RecordDispatch");
+    COMMAND_SCOPE("RecordDispatch", dispatches);
     RENDERER_TRACE;
 
     scheduler.ResumeThreadedRecording();
@@ -969,8 +970,18 @@ void Rasterizer::BindTextures(const Shader::Info& stage, Shader::Backend::Bindin
         const u32 num_bindings = image_desc.NumBindings(stage);
 
         for (auto i = 0; i < num_bindings; i++) {
+            auto& key = texture_keys[num_images];
             auto& [image_id, desc] = image_bindings[num_images++];
-            std::construct_at(&desc, tsharp, image_desc);
+            if (key.depth == image_desc.is_depth && key.array == image_desc.is_array &&
+                key.storage == image_desc.is_written &&
+                std::memcmp(&key.sharp, &tsharp, sizeof(tsharp)) == 0) {
+                // Mip selection and overlap resolution can change the view on every use.
+                desc.view_info = key.view;
+            } else {
+                std::construct_at(&desc, tsharp, image_desc);
+                key = {tsharp, image_desc.is_depth, image_desc.is_array, image_desc.is_written,
+                       desc.view_info};
+            }
 
             if (mip_fallback_mode == Shader::MipStorageFallbackMode::ConstantIndex) {
                 ASSERT(num_bindings == 1);

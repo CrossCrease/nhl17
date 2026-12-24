@@ -31,6 +31,8 @@ struct Prompt {
     std::string invitation_id;
     std::string session_id;
     std::string from_npid;
+    bool dressing_room;
+    bool otp;
     State state = State::Waiting;
 };
 
@@ -49,7 +51,7 @@ public:
     void Draw() override;
     bool ShouldKeepDrawing() override {
         std::lock_guard lock(g_mutex);
-        return !g_prompts.empty();
+        return !g_prompts.empty() || g_capture_held;
     }
 };
 
@@ -86,9 +88,11 @@ void RunAccept(Prompt prompt) {
                                        "Accepted " + prompt.from_npid +
                                            "'s invitation, joining session");
         } else {
-            ImGui::ShadNetNotify::Push(ImGui::ShadNetNotify::Kind::Info,
-                                       "Could not accept " + prompt.from_npid +
-                                           "'s invitation (expired or already used)");
+            const std::string message =
+                prompt.dressing_room ? "Session unavailable. Ask for a new invite."
+                                     : "Could not accept " + prompt.from_npid +
+                                           "'s invitation (expired or already used)";
+            ImGui::ShadNetNotify::Push(ImGui::ShadNetNotify::Kind::Info, message);
         }
     }).detach();
 }
@@ -110,7 +114,25 @@ void SetFocused(bool focused) {
     if (focused && !g_capture_held) {
         ImGui::Core::AcquireGamepadInputCapture();
         g_capture_held = true;
-    } else if (!focused && g_capture_held) {
+    }
+}
+
+bool AnyButtonDown() {
+    for (int key = ImGuiKey_GamepadStart; key <= ImGuiKey_GamepadR3; ++key) {
+        if (ImGui::IsKeyDown(static_cast<ImGuiKey>(key))) {
+            return true;
+        }
+    }
+    return ImGui::IsKeyDown(ImGuiKey_Enter) || ImGui::IsKeyDown(ImGuiKey_KeypadEnter) ||
+           ImGui::IsKeyDown(ImGuiKey_Space) || ImGui::IsKeyDown(ImGuiKey_Escape);
+}
+
+// The press that answers or leaves the prompt is still down when the prompt loses focus. Handing
+// the controller back at that moment gives the game the same press: accepting an invitation inside
+// Hockey Ultimate Team also opened the tile under the cursor, and the join never started. So the
+// game gets the controller back only once every button is up.
+void ReleaseCaptureWhenIdle() {
+    if (!g_focused && g_capture_held && !AnyButtonDown()) {
         ImGui::Core::ReleaseGamepadInputCapture();
         g_capture_held = false;
     }
@@ -118,15 +140,19 @@ void SetFocused(bool focused) {
 
 } // namespace
 
-void Push(s32 user_id, std::string invitation_id, std::string session_id, std::string from_npid) {
+void Push(s32 user_id, std::string invitation_id, std::string session_id, std::string from_npid,
+          bool dressing_room, bool otp) {
     std::lock_guard lock(g_mutex);
     // A re-sent invite replaces the older prompt rather than stacking a duplicate.
     g_prompts.erase(
         std::remove_if(g_prompts.begin(), g_prompts.end(),
-                       [&](const Prompt& p) { return p.invitation_id == invitation_id; }),
+                       [&](const Prompt& p) {
+                           return p.invitation_id == invitation_id ||
+                                  (dressing_room && p.user_id == user_id && p.session_id == session_id);
+                       }),
         g_prompts.end());
     g_prompts.push_back(
-        {user_id, std::move(invitation_id), std::move(session_id), std::move(from_npid)});
+        {user_id, std::move(invitation_id), std::move(session_id), std::move(from_npid), dressing_room, otp});
     while (g_prompts.size() > kMaxPrompts) {
         g_prompts.pop_front();
     }
@@ -142,10 +168,16 @@ void Register() {
 
 void Unregister() {
     SetFocused(false);
+    if (g_capture_held) {
+        ImGui::Core::ReleaseGamepadInputCapture();
+        g_capture_held = false;
+    }
     ImGui::Layer::RemoveLayer(&g_layer);
 }
 
 void InvitationPromptUI::Draw() {
+    ReleaseCaptureWhenIdle();
+
     std::vector<Prompt> snapshot;
     {
         std::lock_guard lock(g_mutex);
@@ -177,8 +209,8 @@ void InvitationPromptUI::Draw() {
 
     auto& io = ImGui::GetIO();
     const float scale = io.DisplaySize.x / 1920.0f;
-    const float width = 440.0f * scale;
-    const float margin = 20.0f * scale;
+    const float width = std::min(io.DisplaySize.x, std::max(460.0f, 520.0f * scale));
+    const float margin = static_cast<float>(static_cast<int>(20.0f * scale));
 
     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x / 2.0f, margin), ImGuiCond_Always,
                             ImVec2(0.5f, 0.0f));
@@ -201,10 +233,13 @@ void InvitationPromptUI::Draw() {
             }
             first = false;
 
-            ImGui::TextColored(ImVec4(0.45f, 0.70f, 1.00f, 1.0f), "[Invitation]");
+            ImGui::TextColored(ImVec4(0.45f, 0.70f, 1.00f, 1.0f), "%s",
+                               p.dressing_room ? "CrossCreaseNet" : "[Invitation]");
             ImGui::SameLine();
             ImGui::PushTextWrapPos(0.0f);
-            ImGui::Text("%s invited you to a session", p.from_npid.c_str());
+            ImGui::Text("%s invited you to %s", p.from_npid.c_str(),
+                        p.otp ? "Online Team Play (unranked)"
+                              : (p.dressing_room ? "an EASHL Drop-In dressing room" : "a session"));
             ImGui::PopTextWrapPos();
 
             const bool busy = p.state == State::InFlight;
@@ -225,8 +260,10 @@ void InvitationPromptUI::Draw() {
         }
 
         ImGui::Spacing();
+        ImGui::PushTextWrapPos(0.0f);
         ImGui::TextDisabled(g_focused ? "D-Pad: select   Cross: confirm   Circle/Esc: back to game"
                                       : "Hold Share/Back to respond, or click");
+        ImGui::PopTextWrapPos();
     }
     ImGui::End();
 }

@@ -11,8 +11,9 @@
 #include "common/debug.h"
 #include "common/div_ceil.h"
 #include "common/hash.h"
-#include "common/performance_scope.h"
+#include "video_core/command_profile.h"
 #include "core/emulator_settings.h"
+#include "core/libraries/kernel/memory.h"
 #include "core/memory.h"
 #include "video_core/buffer_cache/buffer_cache.h"
 #include "video_core/page_manager.h"
@@ -32,8 +33,15 @@ static constexpr u32 MAX_SAMPLERS = std::numeric_limits<u16>::max();
 
 static u64 HashBackingMemory(VAddr virtual_addr, u64 size) {
     static constexpr std::array<u8, Core::GUEST_PAGE_SIZE> zeros{};
-    auto* state = XXH3_createState();
     const auto& backing_pages = Core::Memory::Instance()->GetAddressSpace().BackingPages();
+    const u64 offset = virtual_addr & (Core::GUEST_PAGE_SIZE - 1);
+    if (size <= Core::GUEST_PAGE_SIZE - offset) {
+        const auto* entry = backing_pages.find(virtual_addr >> Core::GUEST_PAGE_BITS);
+        const auto* data = entry && *entry ? *entry + offset : zeros.data();
+        return XXH3_64bits(data, size);
+    }
+
+    auto* state = XXH3_createState();
     XXH3_64bits_reset(state);
     while (size) {
         const u64 page = virtual_addr >> Core::GUEST_PAGE_BITS;
@@ -597,11 +605,16 @@ std::tuple<ImageId, int, int> TextureCache::ResolveOverlap(const ImageInfo& imag
                     merged_image_id =
                         slot_images.Insert(instance, runtime, slot_image_views, image_info);
                     RegisterImage(merged_image_id);
-                    RefreshImage(slot_images[merged_image_id]);
+                    // Protect first, so a guest write during the upload is noticed.
                     TrackImage(merged_image_id);
+                    RefreshImage(slot_images[merged_image_id]);
                 }
                 auto& merged_image = slot_images[merged_image_id];
                 runtime.CopyMip(&cache_image, &merged_image, mip, slice);
+                if (False(merged_image.flags & ImageFlagBits::GpuModified)) {
+                    // CopyMip cleared Dirty, also when the guest wrote during the upload.
+                    MarkDirtyIfUnprotected(merged_image);
+                }
                 FreeImage(cache_image_id);
             }
         }
@@ -622,14 +635,17 @@ ImageId TextureCache::ExpandImage(const ImageInfo& info, ImageId image_id) {
     // copying it would overwrite the fresh upload with old data.
     const bool src_has_gpu_data = src_image.HasGpuValidData();
 
+    // Protect first, so a guest write during the upload is noticed.
+    TrackImage(new_image_id);
     RefreshImage(new_image);
+    if (new_image.info.num_samples > 1) {
+        new_image.flags &= ~ImageFlagBits::Dirty; // never uploaded from guest memory
+    }
 
     if (src_image.binding.is_bound || src_image.binding.is_target) {
         src_image.binding.needs_rebind = 1u;
     }
 
-    TrackImage(new_image_id);
-    new_image.flags &= ~ImageFlagBits::Dirty;
     if (src_has_gpu_data) {
         runtime.CopyImage(&src_image, &new_image);
     }
@@ -639,42 +655,30 @@ ImageId TextureCache::ExpandImage(const ImageInfo& info, ImageId image_id) {
 }
 
 ImageId TextureCache::FindImage(ImageDesc& desc, bool exact_fmt) {
+    COMMAND_SCOPE("FindImage", lookup);
     const auto& info = desc.info;
 
     ASSERT(info.guest_address != 0);
 
-    SmallVector<ImageId, 8> image_ids;
-    ForEachImageInRegion(info.guest_address, info.guest_size,
-                         [&](ImageId image_id, Image& image) { image_ids.push_back(image_id); });
-
     ImageId image_id{};
 
-    // Check for a perfect match first
-    for (const auto& cache_id : image_ids) {
-        auto& cache_image = slot_images[cache_id];
-        if (cache_image.info.guest_address != info.guest_address) {
-            continue;
+    ForEachImageWithAddress(info.guest_address, [&](ImageId id, const Image& image) {
+        const auto& cached = image.info;
+        if (cached.guest_address == info.guest_address && cached.guest_size == info.guest_size &&
+            cached.size == info.size && (!exact_fmt || info.pixel_format == cached.pixel_format) &&
+            (cached.type == info.type || info.size == Extent3D{1, 1, 1}) &&
+            IsVulkanFormatCompatible(cached.pixel_format, info.pixel_format)) {
+            image_id = id;
         }
-        if (cache_image.info.guest_size != info.guest_size) {
-            continue;
-        }
-        if (cache_image.info.size != info.size) {
-            continue;
-        }
-        if (!IsVulkanFormatCompatible(cache_image.info.pixel_format, info.pixel_format) ||
-            (cache_image.info.type != info.type && info.size != Extent3D{1, 1, 1})) {
-            continue;
-        }
-        if (exact_fmt && info.pixel_format != cache_image.info.pixel_format) {
-            continue;
-        }
-        image_id = cache_id;
-    }
+    });
 
     // Try to resolve overlaps (if any)
     int view_mip{-1};
     int view_slice{-1};
     if (!image_id) {
+        SmallVector<ImageId, 8> image_ids;
+        ForEachImageInRegion(info.guest_address, info.guest_size,
+                             [&](ImageId id, Image&) { image_ids.push_back(id); });
         for (const auto& cache_id : image_ids) {
             view_mip = -1;
             view_slice = -1;
@@ -767,12 +771,26 @@ ImageId TextureCache::FindImageFromRange(VAddr address, size_t size, bool ensure
     return {};
 }
 
+bool TextureCache::IsInCpuCachedMemory(Image& image) {
+    if (!image.in_cpu_cached_memory) {
+        const s32 type = Core::Memory::Instance()->GetBackingMemoryType(image.info.guest_address);
+        image.in_cpu_cached_memory =
+            type == static_cast<s32>(Libraries::Kernel::ORBIS_KERNEL_WB_ONION);
+        if (*image.in_cpu_cached_memory) {
+            LOG_DEBUG(Render, "Tiled storage image {}x{} at {:#x} is read back for the CPU",
+                      image.info.size.width, image.info.size.height, image.info.guest_address);
+        }
+    }
+    return *image.in_cpu_cached_memory;
+}
+
 ImageView& TextureCache::FindTexture(ImageId image_id, const ImageDesc& desc) {
     Image& image = slot_images[image_id];
     if (desc.type == BindingType::Storage) {
         image.flags |= ImageFlagBits::GpuModified;
-        if (readback_linear_images && (!image.info.props.is_tiled || image.info.size.width <= 8) &&
-            image.info.guest_address != 0) {
+        if (readback_linear_images && image.info.guest_address != 0 &&
+            (!image.info.props.is_tiled || image.info.size.width <= 8 ||
+             IsInCpuCachedMemory(image))) {
             std::unique_lock lk{download_images_mutex};
             download_images.emplace(image_id);
         }
@@ -967,6 +985,12 @@ void TextureCache::RefreshImage(Image& image) {
 
     scheduler.EndRendering();
 
+    COMMAND_SCOPE("ImageUpload", images);
+    // The guest may write the image's memory on its own threads while this thread copies it.
+    // Such a write faults (callers write-protect a registered image before they refresh it), marks
+    // the image CpuDirty and unprotects it; UploadImage then clears Dirty, which would leave the
+    // image clean, unprotected and holding the old bytes for good. (Menus lost letters: glyphs
+    // written into the text texture while it was being uploaded.)
     const auto [in_buffer, in_offset] =
         buffer_cache.ObtainBufferForImage(image.info.guest_address, image.info.guest_size);
     const auto [buffer, offset] = tile_manager.DetileImage(in_buffer, in_offset, image.info);
@@ -975,6 +999,8 @@ void TextureCache::RefreshImage(Image& image) {
     }
 
     runtime.UploadImage(&image, buffer, image_copies);
+
+    MarkDirtyIfUnprotected(image);
 }
 
 vk::Sampler TextureCache::GetSampler(const AmdGpu::Sampler& sharp,
@@ -1044,6 +1070,7 @@ void TextureCache::TrackImage(ImageId image_id) {
         return;
     }
 
+    COMMAND_SCOPE("TrackImage", tracking);
     std::scoped_lock lk{image.mutex};
     if (image.IsUntracked()) {
         page_manager.UpdatePageWatchers(image_begin, image.info.guest_size, PageOp::Track);
@@ -1133,6 +1160,22 @@ void TextureCache::MarkDirtyIfEdgesModified(Image& image) {
             image.flags |= ImageFlagBits::CpuDirty;
         }
     }
+}
+
+void TextureCache::MarkDirtyIfUnprotected(Image& image) {
+    if (False(image.flags & ImageFlagBits::Registered)) {
+        return;
+    }
+    std::scoped_lock lk{image.mutex};
+    if (image.track_addr == image.info.guest_address &&
+        image.track_addr_end == image.info.guest_address + image.info.guest_size) {
+        return;
+    }
+    // Protection was removed since the caller set it, before or during the copy: the guest may
+    // have written these pages after they were copied. Upload again on the next use.
+    image.flags |= ImageFlagBits::CpuDirty;
+    LOG_DEBUG(Render_Vulkan, "Texture {:#x} ({}x{}) was written around its upload",
+              image.info.guest_address, image.info.size.width, image.info.size.height);
 }
 
 void TextureCache::GarbageCollectImages() {

@@ -49,7 +49,7 @@ struct VideoOutPort {
     std::mutex port_mutex;
     std::condition_variable vo_cv;
     std::condition_variable vblank_cv;
-    int flip_rate = 0;
+    std::atomic<int> flip_rate{0};
     int prev_index = -1;
     std::array<u32, MaxDisplayBuffers> pending_flips{};
     bool is_open = false;
@@ -151,7 +151,7 @@ private:
     };
 
     void Flip(const Request& req);
-    void PresentReadyFrames(PresentTiming timing);
+    std::chrono::steady_clock::time_point PresentReadyFrames(PresentTiming timing);
     std::chrono::nanoseconds PacedPresentOffset() const;
     void DrawBlankFrame(); // Video port out not open
     void DrawLastFrame();  // Used when there is no flip request

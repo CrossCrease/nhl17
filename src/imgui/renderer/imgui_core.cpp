@@ -202,6 +202,9 @@ bool ProcessEvent(SDL_Event* event) {
     case SDL_EVENT_TEXT_INPUT:
     case SDL_EVENT_KEY_DOWN: {
         if (IsGamepadInputCaptured()) {
+            if (GetIO().WantTextInput) {
+                return true;
+            }
             // Keep keyboard events flowing through the regular input-binding path while IME/OSK
             // captures gamepad input, so keyboard equivalents of pad buttons still update the
             // virtual controller state.
@@ -267,6 +270,7 @@ ImGuiID NewFrame(bool is_reusing_frame) {
         auto& io = GetIO();
         const float font_scale = io.FontGlobalScale;
         io.FontGlobalScale = 1.0f;
+        CrossCreaseFriends::DrawForfeitWin(io.DisplaySize.x, io.DisplaySize.y);
         CrossCrease::FriendsPanel::Draw(io.DisplaySize.x, io.DisplaySize.y, 0.0f);
         io.FontGlobalScale = font_scale;
     }

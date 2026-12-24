@@ -208,6 +208,10 @@ public:
         }
     }
 
+    void ClearRelaBit(u32 index) {
+        rela_bits[index >> 3] &= ~(1 << (index & 7));
+    }
+
     void SetRelaBit(u32 index) {
         rela_bits[index >> 3] |= (1 << (index & 7));
     }
@@ -217,6 +221,8 @@ public:
     }
 
     s32 Start(u64 args, const void* argp, void* param);
+    s32 Stop(u64 args, const void* argp, void* param);
+    void RestoreWritableSegments();
     void LoadModuleToMemory(u32& max_tls_index);
     void LoadDynamicInfo();
     void LoadSymbols();
@@ -252,6 +258,8 @@ public:
     ThreadLocalImage tls{};
     OrbisKernelModuleInfo info{};
     std::vector<u8> rela_bits;
+    u32 load_count{}; ///< Loads by the guest that it has not unloaded yet.
+    bool is_unloaded{};
 };
 
 } // namespace Core

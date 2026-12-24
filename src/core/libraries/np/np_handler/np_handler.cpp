@@ -178,10 +178,11 @@ void NpHandler::Initialize() {
                             host, port, probe.server_version, ShadNet::SHAD_PROTOCOL_VERSION);
                 ImGui::ShadNetNotify::Push(
                     ImGui::ShadNetNotify::Kind::Info,
-                    fmt::format("shadNet protocol version mismatch (server v{}, emulator v{}). "
-                                "Please update shadPS4. Online features are disabled for this "
-                                "session.",
-                                probe.server_version, ShadNet::SHAD_PROTOCOL_VERSION));
+                    fmt::format(
+                        "CrossCreaseNet protocol version mismatch (server v{}, emulator v{}). "
+                        "Please update shadPS4. Online features are disabled for this "
+                        "session.",
+                        probe.server_version, ShadNet::SHAD_PROTOCOL_VERSION));
                 break;
             case ShadNet::ProbeResult::ProtocolError:
                 LOG_WARNING(NpHandler,
@@ -190,9 +191,10 @@ void NpHandler::Initialize() {
                             host, port);
                 ImGui::ShadNetNotify::Push(
                     ImGui::ShadNetNotify::Kind::Info,
-                    fmt::format("shadNet server ({}:{}) uses an incompatible protocol. Online "
-                                "features are disabled for this session.",
-                                host, port));
+                    fmt::format(
+                        "CrossCreaseNet server ({}:{}) uses an incompatible protocol. Online "
+                        "features are disabled for this session.",
+                        host, port));
                 break;
             default: // Unreachable
                 LOG_WARNING(NpHandler,
@@ -201,9 +203,10 @@ void NpHandler::Initialize() {
                             host, port);
                 ImGui::ShadNetNotify::Push(
                     ImGui::ShadNetNotify::Kind::Info,
-                    fmt::format("shadNet server ({}:{}) is offline. Online features are disabled "
-                                "for this session.",
-                                host, port));
+                    fmt::format(
+                        "CrossCreaseNet server ({}:{}) is offline. Online features are disabled "
+                        "for this session.",
+                        host, port));
                 break;
             }
             return;
@@ -281,6 +284,10 @@ bool NpHandler::ConnectUser(s32 user_id, const std::string& host, u16 port, cons
         OnFriendStatus(user_id, n);
     };
     client->onWebApiPushEvent = [this, user_id](const ShadNet::NotifyWebApiPushEvent& n) {
+        if (n.npServiceName == "CrossCrease" && n.dataType == "versus.forfeitWin") {
+            CrossCreaseFriends::OnForfeitWin(n.data);
+            return;
+        }
         OnWebApiPushEvent(user_id, n);
     };
     client->onServiceUnavailable = [this, user_id](const ShadNet::NotifyServiceUnavailable& n) {
@@ -317,7 +324,7 @@ bool NpHandler::ConnectUser(s32 user_id, const std::string& host, u16 port, cons
                       server_ver, ShadNet::SHAD_PROTOCOL_VERSION);
             ImGui::ShadNetNotify::Push(
                 ImGui::ShadNetNotify::Kind::Info,
-                fmt::format("shadNet protocol version mismatch (server v{}, emulator v{}). "
+                fmt::format("CrossCreaseNet protocol version mismatch (server v{}, emulator v{}). "
                             "Please update shadPS4. Online features are disabled for this "
                             "session.",
                             server_ver, ShadNet::SHAD_PROTOCOL_VERSION));
@@ -326,7 +333,7 @@ bool NpHandler::ConnectUser(s32 user_id, const std::string& host, u16 port, cons
                                  "this run (saved setting unchanged)");
             ImGui::ShadNetNotify::Push(
                 ImGui::ShadNetNotify::Kind::Info,
-                "shadNet server uses an incompatible protocol. Online features are disabled "
+                "CrossCreaseNet server uses an incompatible protocol. Online features are disabled "
                 "for this session.");
         }
     };
@@ -873,9 +880,10 @@ void NpHandler::OnClientRejected(s32 user_id, const ShadNet::NotifyClientRejecte
         m_reconnect.erase(user_id);
     }
     const std::string text =
-        n.message.empty() ? std::string("The shadNet server doesn't accept this shadPS4 build. "
-                                        "Online features are off for this session.")
-                          : n.message + " Online features are off for this session.";
+        n.message.empty()
+            ? std::string("The CrossCreaseNet server doesn't accept this CrossCrease build. "
+                          "Online features are off for this session.")
+            : n.message + " Online features are off for this session.";
     LOG_ERROR(NpHandler, "user_id={} signed out by the server (reason {}, version '{}'): {}",
               user_id, n.reason, n.version, n.message);
     ImGui::ShadNetNotify::Push(ImGui::ShadNetNotify::Kind::Warning, text);
@@ -897,13 +905,13 @@ void NpHandler::OnServiceUnavailable(s32 user_id, const ShadNet::NotifyServiceUn
                            : "Online matchmaking is full right now. Try again in a few minutes.";
         break;
     case N::ReasonNotAllowed:
-        text = "Your shadNet account isn't allowed to use online matchmaking.";
+        text = "Your CrossCreaseNet account isn't allowed to use online matchmaking.";
         break;
     case N::ReasonDisabled:
-        text = "Online matchmaking is turned off on this shadNet server.";
+        text = "Online matchmaking is turned off on this CrossCreaseNet server.";
         break;
     default:
-        text = "The shadNet server refused online matchmaking.";
+        text = "The CrossCreaseNet server refused online matchmaking.";
         break;
     }
     LOG_WARNING(NpHandler, "user_id={} matchmaking unavailable: {}", user_id, text);

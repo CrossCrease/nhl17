@@ -158,12 +158,13 @@ private:
 
     const Buffer* GetArena(u64 first_block, u64 last_block);
 
+    vk::DeviceMemory AllocateArenaMemory(u64 size, u64& offset);
     void EnsureResident(const Buffer* arena, u64 first_block, u64 last_block);
 
     void DownloadMemory(const Buffer* arena, VAddr device_addr, u64 size, bool async);
 
-    /// Readback pages: pages the guest writes after the GPU wrote them. When the GPU writes such
-    /// a page, a copy of it is recorded at the end of that command buffer, so a later guest write
+    /// Readback pages: pages the guest accesses after the GPU wrote them. When the GPU writes such
+    /// a page, a copy of it is recorded at the end of that command buffer, so a later guest access
     /// can take the GPU data from host memory instead of waiting for the whole GPU queue.
     enum class ReadbackState : u8 {
         Invalid,     ///< No snapshot holds the latest GPU data.
@@ -180,7 +181,7 @@ private:
 
     void NoteGpuWrite(VAddr device_addr, u64 size);
 
-    /// A guest write fault served from snapshots: the pages picked for it.
+    /// Pages picked to serve a guest read or write fault from snapshots.
     struct SnapshotRead {
         struct Page {
             VAddr addr;
@@ -252,6 +253,9 @@ private:
     std::unordered_map<VAddr, std::unique_ptr<HotPage>> hot_pages;
 
     std::array<const Buffer*, NUM_ARENA_PAGES> address_space{};
+    std::vector<vk::UniqueDeviceMemory> arena_allocations;
+    vk::DeviceMemory arena_chunk{};
+    u64 arena_chunk_used{};
     std::deque<Buffer> arenas;
     std::vector<ArenaBinds> pending_binds;
     Vulkan::Semaphore memory_semaphore;
@@ -259,11 +263,13 @@ private:
     struct Backing : public Interval {
         vk::DeviceMemory memory;
         u64 offset;
+        const Buffer* arena;
         constexpr bool CanMergeWith(const Backing& other) const noexcept {
-            return memory == other.memory && offset + (end - start) == other.offset;
+            return arena == other.arena && memory == other.memory &&
+                   offset + (end - start) == other.offset;
         }
         constexpr Backing SubRange(u64 a, u64 b) const noexcept {
-            return {{a, b}, memory, offset + (a - start)};
+            return {{a, b}, memory, offset + (a - start), arena};
         }
     };
     IntervalList<Backing> resident_ranges;
