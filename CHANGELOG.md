@@ -4,6 +4,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+## 0.4.23 — Hear other players in voice chat, menu window fixes and correct penalty lengths
+
 - The game no longer contacts EA's own servers at start-up or when a match link fails. Four addresses lead to the player's
   own PC, where nothing answers.
 - The player profile window (View Profile on a leaderboard) keeps the controller until it is closed, and Circle closes it.
@@ -11,12 +13,13 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 - The Enter Code window (Customize) and the store windows keep the controller in the same way. Before, closing one with
   Cross also opened the menu tile behind it, and Circle left the menu instead of closing the window.
 - The live rink reports every skater's and goalie's own numbers: goals, assists, shots, hits, saves and more. Needs a
-  game server with player stats.
+  game server with player stats. The website and the launcher show them after their next updates.
 
 - Live rink: a double minor now shows as 4 minutes (before: 5), a major as 5 (before: 10) and
   a misconduct as 10.
 - Voice chat in online matches. You hear the other players; to talk yourself, start with `-VoiceChat on`. The microphone is
   only open while you are connected to other players, and only speech is sent. Players can be muted in the game's own list.
+  The launcher gets its voice chat option with its next update.
   Everyone who wants to talk or listen needs this version. Online Team Play and EASHL also need a server with voice chat.
 - The log names a server port that never answered ("Server port ... did not answer within 30 s"), for example when a
   firewall or security program blocks it. The game itself only shows "Network connection issue".
