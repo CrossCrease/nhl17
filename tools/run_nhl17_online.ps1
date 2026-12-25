@@ -19,6 +19,7 @@ param(
     [ValidateSet('720p', '900p', '1080p', '1440p')][string]$Resolution = '900p',
     [ValidateSet('default', 'off', 'fsr', 'sharp')][string]$Scaling = 'default',
     [ValidateSet('paced', 'ready')][string]$Presentation,
+    [ValidateSet('off', 'listen', 'on')][string]$VoiceChat,
     [switch]$RecoverLateFlips,
     [switch]$TimingLog,
     [ValidateSet(60, 120)][int]$FrameRate = 60,
@@ -100,6 +101,7 @@ try {
     $env:SHADPS4_SHADNET_PASSWORD = $(if ($Password) { $Password } else { 'local-only' })
     $presentArgs = @{}
     if ($Presentation) { $presentArgs.Presentation = $Presentation }
+    if ($VoiceChat) { $presentArgs.VoiceChat = $VoiceChat }
     $process = & (Join-Path $scriptDirectory 'run_nhl17.ps1') -Game $Game -RuntimeDirectory $runtimePath -DataDirectory $dataPath `
         -Label 'online' -NetworkHostOverridesJson $hostOverrides -PatchFile $patchPath -BaseOnly:$BaseOnly `
         -Scaling $Scaling -RecoverLateFlips:$RecoverLateFlips -TimingLog:$TimingLog @presentArgs `

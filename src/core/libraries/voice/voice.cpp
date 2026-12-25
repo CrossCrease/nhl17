@@ -3,35 +3,185 @@
 
 #include <algorithm>
 #include <array>
+#include <bitset>
+#include <chrono>
 #include <cmath>
+#include <deque>
+#include <future>
+#include <memory>
 #include <mutex>
+#include <span>
+#include <vector>
 
 #include "common/logging/log.h"
 #include "core/libraries/audio/audioin.h"
 #include "core/libraries/error_codes.h"
 #include "core/libraries/libs.h"
+#include "core/libraries/net/net_log.h"
 #include "core/libraries/voice/voice.h"
+#include "core/libraries/voice/voice_codec.h"
+#include "core/libraries/voice/voice_device.h"
 #include "core/libraries/voice/voice_error.h"
 
 namespace Libraries::Voice {
 
 namespace {
 
+/// Opens a sound device in the background, so that the game never waits for it.
+template <typename Device>
+class Opening {
+public:
+    /// The open device, or null while it opens and when there is none.
+    Device* Get() {
+        if (!started) {
+            started = true;
+            pending = std::async(std::launch::async, [] { return Device::Open(); });
+        }
+        if (pending.valid() &&
+            pending.wait_for(std::chrono::seconds{0}) == std::future_status::ready) {
+            device = pending.get();
+        }
+        return device.get();
+    }
+
+private:
+    bool started = false;
+    std::future<std::unique_ptr<Device>> pending;
+    std::unique_ptr<Device> device;
+};
+
+/// Records and encodes for an encoded output port.
+struct Talk {
+    Opening<Microphone> microphone;
+    FrameEncoder encoder;
+    SpeechGate gate;
+    std::deque<std::vector<u8>> frames;
+};
+
+/// Decodes and plays an encoded input port.
+struct Hear {
+    Opening<Speaker> speaker;
+    FrameDecoder decoder;
+};
+
 struct Port {
     bool allocated = false;
     s32 type = 0;
     bool muted = false;
+    bool paused = false;
     float volume = 1.0f;
-    u32 bitrate = 48000;
+    u32 bitrate = VOICE_RATE;
+    /// The output ports this input port is connected to.
+    std::bitset<ORBIS_VOICE_MAX_PORT> outputs;
+    std::unique_ptr<Talk> talk;
+    std::unique_ptr<Hear> hear;
 };
 
 struct VoiceState {
     std::mutex mutex;
     bool initialized = false;
     std::array<Port, ORBIS_VOICE_MAX_PORT> ports{};
+    u64 sent = 0;
+    u64 received = 0;
+    u64 refused = 0;
+    s32 loudest = 0;
+    std::chrono::steady_clock::time_point next_report{};
 };
 
 VoiceState g_state;
+
+/// The most encoded frames that wait for the game.
+constexpr size_t MOST_WAITING = 10;
+
+void Report() {
+    const auto now = std::chrono::steady_clock::now();
+    if (now < g_state.next_report) {
+        return;
+    }
+    if (g_state.sent + g_state.received + g_state.refused != 0) {
+        LOG_INFO(Lib_Voice,
+                 "Voice chat: {} frames sent, {} received (loudest {}), {} of another codec",
+                 g_state.sent, g_state.received, g_state.loudest, g_state.refused);
+        g_state.sent = g_state.received = g_state.refused = 0;
+        g_state.loudest = 0;
+    }
+    g_state.next_report = now + std::chrono::seconds{10};
+}
+
+/// The microphone opens only when there is another player to talk to. In a match the game opens the
+/// player's headset for output, with one encoded input port, and adds one for each other player.
+/// It keeps these ports after the match, so the match link must be alive as well.
+bool HasListener() {
+    s32 voices = 0;
+    s32 headsets = 0;
+    for (const Port& port : g_state.ports) {
+        if (port.allocated) {
+            voices += port.type == ORBIS_VOICE_PORTTYPE_IN_VOICE;
+            headsets += port.type == ORBIS_VOICE_PORTTYPE_OUT_DEVICE;
+        }
+    }
+    return headsets > 0 && voices > headsets && Net::HasMatchLink();
+}
+
+/// Moves recorded speech to an encoded output port.
+void Record(u32 port_id) {
+    Port& port = g_state.ports[port_id];
+    const bool live = std::ranges::any_of(g_state.ports, [&](const Port& input) {
+        return input.allocated && input.type == ORBIS_VOICE_PORTTYPE_IN_DEVICE && !input.muted &&
+               !input.paused && input.outputs.test(port_id);
+    });
+    if (GetChatMode() != ChatMode::On || !live || port.muted || port.paused || !HasListener()) {
+        if (port.talk) {
+            LOG_INFO(Lib_Voice, "The microphone is closed");
+            port.talk.reset();
+        }
+        return;
+    }
+    if (!port.talk) {
+        LOG_INFO(Lib_Voice, "The microphone opens for voice chat");
+        port.talk = std::make_unique<Talk>();
+    }
+    Talk& talk = *port.talk;
+    Microphone* const microphone = talk.microphone.Get();
+    Pcm pcm;
+    while (microphone && microphone->Read(pcm)) {
+        for (const Pcm& speech : talk.gate.Push(pcm)) {
+            if (auto frame = talk.encoder.Encode(speech, port.bitrate); !frame.empty()) {
+                talk.frames.push_back(std::move(frame));
+            }
+        }
+    }
+    while (talk.frames.size() > MOST_WAITING) {
+        talk.frames.pop_front();
+    }
+    Report();
+}
+
+/// Plays a frame of another player.
+void Play(Port& port, std::span<const u8> frame) {
+    const bool heard = std::ranges::any_of(g_state.ports, [&](const Port& output) {
+        const auto id = static_cast<size_t>(&output - g_state.ports.data());
+        return output.allocated && output.type == ORBIS_VOICE_PORTTYPE_OUT_DEVICE &&
+               !output.muted && !output.paused && port.outputs.test(id);
+    });
+    if (GetChatMode() == ChatMode::Off || !heard || port.muted || port.paused) {
+        return;
+    }
+    if (!port.hear) {
+        port.hear = std::make_unique<Hear>();
+    }
+    Pcm pcm;
+    if (port.hear->decoder.Decode(frame, pcm)) {
+        ++g_state.received;
+        g_state.loudest = std::max(g_state.loudest, Level(pcm));
+        if (Speaker* const speaker = port.hear->speaker.Get()) {
+            speaker->Play(pcm, port.volume);
+        }
+    } else {
+        ++g_state.refused;
+    }
+    Report();
+}
 
 s32 CheckPort(u32 port_id) {
     if (!g_state.initialized) {
@@ -82,11 +232,11 @@ s32 PS4_SYSV_ABI sceVoiceConnectIPortToOPort(u32 in_port_id, u32 out_port_id) {
                   out_port_id);
         return ORBIS_VOICE_ERROR_TOPOLOGY;
     }
+    g_state.ports[in_port_id].outputs.set(out_port_id);
     return ORBIS_OK;
 }
 
 s32 PS4_SYSV_ABI sceVoiceCreatePort(s32* port_id, const OrbisVoicePortParam* param) {
-    LOG_INFO(Lib_Voice, "called");
     std::scoped_lock lock{g_state.mutex};
     if (!g_state.initialized) {
         LOG_ERROR(Lib_Voice, "Voice is not initialized");
@@ -106,8 +256,18 @@ s32 PS4_SYSV_ABI sceVoiceCreatePort(s32* port_id, const OrbisVoicePortParam* par
         LOG_ERROR(Lib_Voice, "No free port available");
         return ORBIS_VOICE_ERROR_RESOURCE_INSUFFICIENT;
     }
-    *it = Port{.allocated = true, .type = param->type};
+    *it = Port{};
+    it->allocated = true;
+    it->type = param->type;
+    it->muted = param->muted != 0;
+    it->volume = std::isfinite(param->volume) ? param->volume : 1.0f;
+    if (param->type == ORBIS_VOICE_PORTTYPE_IN_VOICE ||
+        param->type == ORBIS_VOICE_PORTTYPE_OUT_VOICE) {
+        it->bitrate = param->bitrate_or_user;
+    }
     *port_id = static_cast<s32>(std::distance(g_state.ports.begin(), it));
+    LOG_INFO(Lib_Voice, "port_id = {}, type = {}, volume = {}, bitrate or user = {}", *port_id,
+             param->type, param->volume, param->bitrate_or_user);
     return ORBIS_OK;
 }
 
@@ -124,6 +284,9 @@ s32 PS4_SYSV_ABI sceVoiceDeletePort(u32 port_id) {
         return ORBIS_VOICE_ERROR_PORT_INVALID;
     }
     g_state.ports[port_id] = Port{};
+    for (Port& port : g_state.ports) {
+        port.outputs.reset(port_id);
+    }
     return ORBIS_OK;
 }
 
@@ -144,6 +307,7 @@ s32 PS4_SYSV_ABI sceVoiceDisconnectIPortFromOPort(u32 in_port_id, u32 out_port_i
                   out_port_id);
         return ORBIS_VOICE_ERROR_TOPOLOGY;
     }
+    g_state.ports[in_port_id].outputs.reset(out_port_id);
     return ORBIS_OK;
 }
 
@@ -250,8 +414,13 @@ s32 PS4_SYSV_ABI sceVoiceGetPortAttr(u32 port_id, s32 attr_id, void* value, u32 
         LOG_ERROR(Lib_Voice, "Port {} has the wrong type for attr_id {}", port_id, attr_id);
         return ORBIS_VOICE_ERROR_ARGUMENT_INVALID;
     }
-    const u32 result =
-        attr_id == ORBIS_VOICE_ATTR_1002 ? AudioIn::ORBIS_AUDIO_IN_SILENT_STATE_DEVICE_NONE : 0;
+    u32 result = 0;
+    if (attr_id == ORBIS_VOICE_ATTR_1001) {
+        // Whether a headset is connected. NHL 17 only plays other players' voices with one.
+        result = GetChatMode() != ChatMode::Off;
+    } else if (attr_id == ORBIS_VOICE_ATTR_1002 && GetChatMode() != ChatMode::On) {
+        result = AudioIn::ORBIS_AUDIO_IN_SILENT_STATE_DEVICE_NONE;
+    }
     switch (expected_size) {
     case 1:
         *static_cast<u8*>(value) = static_cast<u8>(result);
@@ -287,6 +456,12 @@ s32 PS4_SYSV_ABI sceVoiceGetPortInfo(u32 port_id, OrbisVoicePortInfo* info) {
     info->state = 0;
     info->byte_count = 0;
     info->frame_size = 1;
+    if (port->type == ORBIS_VOICE_PORTTYPE_OUT_VOICE) {
+        Record(port_id);
+        info->frame_size = FrameBytes(port->bitrate);
+        info->byte_count =
+            port->talk ? static_cast<u32>(port->talk->frames.size()) * info->frame_size : 0;
+    }
     info->edge_count = 0;
     info->reserved = 0;
     return ORBIS_OK;
@@ -303,7 +478,13 @@ s32 PS4_SYSV_ABI sceVoiceGetResourceInfo(OrbisVoiceResourceInfo* info) {
         LOG_ERROR(Lib_Voice, "Invalid argument: info is null");
         return ORBIS_VOICE_ERROR_ARGUMENT_INVALID;
     }
-    *info = {};
+    // NHL 17 reads the first value only and creates no more input ports than this.
+    *info = {
+        .most_in_voice = 32,
+        .most_out_voice = 8,
+        .most_in_device = 8,
+        .most_out_device = 8,
+    };
     return ORBIS_OK;
 }
 
@@ -350,6 +531,7 @@ s32 PS4_SYSV_ABI sceVoicePausePort(u32 port_id) {
         LOG_ERROR(Lib_Voice, "Port {} is not allocated", port_id);
         return ORBIS_VOICE_ERROR_PORT_INVALID;
     }
+    g_state.ports[port_id].paused = true;
     return ORBIS_OK;
 }
 
@@ -359,6 +541,9 @@ s32 PS4_SYSV_ABI sceVoicePausePortAll() {
     if (!g_state.initialized) {
         LOG_ERROR(Lib_Voice, "Voice is not initialized");
         return ORBIS_VOICE_ERROR_NOT_INIT;
+    }
+    for (Port& port : g_state.ports) {
+        port.paused = true;
     }
     return ORBIS_OK;
 }
@@ -375,15 +560,25 @@ s32 PS4_SYSV_ABI sceVoiceReadFromOPort(u32 port_id, void* data, u32* size) {
         LOG_ERROR(Lib_Voice, "Invalid argument: data is null or size is null");
         return ORBIS_VOICE_ERROR_ARGUMENT_INVALID;
     }
+    const u32 room = *size;
     *size = 0;
-    const Port* port = FindPort(port_id);
+    Port* port = FindPort(port_id);
     if (!port) {
         LOG_ERROR(Lib_Voice, "Port {} is not allocated", port_id);
         return ORBIS_VOICE_ERROR_TOPOLOGY;
     }
     switch (port->type) {
     case ORBIS_VOICE_PORTTYPE_OUT_PCMAUDIO:
+        return ORBIS_OK;
     case ORBIS_VOICE_PORTTYPE_OUT_VOICE:
+        if (port->talk && !port->talk->frames.empty() &&
+            port->talk->frames.front().size() <= room) {
+            const auto& frame = port->talk->frames.front();
+            std::ranges::copy(frame, static_cast<u8*>(data));
+            *size = static_cast<u32>(frame.size());
+            port->talk->frames.pop_front();
+            ++g_state.sent;
+        }
         return ORBIS_OK;
     case ORBIS_VOICE_PORTTYPE_OUT_DEVICE:
         LOG_ERROR(Lib_Voice, "Cannot read from a device output port: port_id = {}", port_id);
@@ -407,7 +602,9 @@ s32 PS4_SYSV_ABI sceVoiceResetPort(u32 port_id) {
         LOG_ERROR(Lib_Voice, "Port {} is not allocated", port_id);
         return ORBIS_VOICE_ERROR_PORT_INVALID;
     }
-    *port = Port{.allocated = true, .type = port->type};
+    // The settings and connections of the port stay, only its sound is dropped.
+    port->talk.reset();
+    port->hear.reset();
     return ORBIS_OK;
 }
 
@@ -423,6 +620,7 @@ s32 PS4_SYSV_ABI sceVoiceResumePort(u32 port_id) {
         LOG_ERROR(Lib_Voice, "Port {} is not allocated", port_id);
         return ORBIS_VOICE_ERROR_PORT_INVALID;
     }
+    g_state.ports[port_id].paused = false;
     return ORBIS_OK;
 }
 
@@ -432,6 +630,9 @@ s32 PS4_SYSV_ABI sceVoiceResumePortAll() {
     if (!g_state.initialized) {
         LOG_ERROR(Lib_Voice, "Voice is not initialized");
         return ORBIS_VOICE_ERROR_NOT_INIT;
+    }
+    for (Port& port : g_state.ports) {
+        port.paused = false;
     }
     return ORBIS_OK;
 }
@@ -574,7 +775,7 @@ s32 PS4_SYSV_ABI sceVoiceWriteToIPort(u32 port_id, const void* data, u32* size, 
         LOG_ERROR(Lib_Voice, "Invalid argument: data is null or size is null");
         return ORBIS_VOICE_ERROR_ARGUMENT_INVALID;
     }
-    const Port* port = FindPort(port_id);
+    Port* port = FindPort(port_id);
     if (!port) {
         LOG_ERROR(Lib_Voice, "Port {} is not allocated", port_id);
         *size = 0;
@@ -585,6 +786,9 @@ s32 PS4_SYSV_ABI sceVoiceWriteToIPort(u32 port_id, const void* data, u32* size, 
         LOG_ERROR(Lib_Voice, "Port {} is not an input port (type = {})", port_id, port->type);
         *size = 0;
         return ORBIS_VOICE_ERROR_ARGUMENT_INVALID;
+    }
+    if (port->type == ORBIS_VOICE_PORTTYPE_IN_VOICE) {
+        Play(*port, {static_cast<const u8*>(data), *size});
     }
     return ORBIS_OK;
 }
