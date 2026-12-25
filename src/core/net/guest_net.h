@@ -82,6 +82,14 @@ struct SocketInfo {
 };
 NetResult SocketGetInfo(s32 id, SocketInfo* info);
 
+// A TCP connection this side started that never received a byte.
+struct UnansweredConnection {
+    u16 port;  // the server's port
+    bool sent; // false: nothing could be sent either, the connection was never made
+    std::chrono::milliseconds age;
+};
+std::optional<UnansweredConnection> SocketUnanswered(s32 id);
+
 struct SocketAttributes {
     std::array<char, 32> name{}; // SO_NAME
     s32 snd_buf = 0;             // 0 = PS4 default

@@ -265,6 +265,36 @@ TEST_F(NetHostTest, ConnectRefused) {
     SocketClose(client);
 }
 
+TEST_F(NetHostTest, UnansweredConnection) {
+    sockaddr_in addr{};
+    const s32 listener = MakeListener(&addr);
+    EXPECT_FALSE(SocketUnanswered(listener)); // only connections this side started
+    const s32 client = static_cast<s32>(SocketCreate(AF_INET, SOCK_STREAM, 0).value);
+    EXPECT_FALSE(SocketUnanswered(client));
+    ASSERT_EQ(SocketConnect(client, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)).error,
+              Error::Ok);
+    auto silent = SocketUnanswered(client);
+    ASSERT_TRUE(silent);
+    EXPECT_EQ(silent->port, ntohs(addr.sin_port));
+    EXPECT_FALSE(silent->sent);
+
+    EXPECT_EQ(SocketSendTo(client, "x", 1, 0, false, nullptr, 0).value, 1);
+    std::this_thread::sleep_for(20ms);
+    silent = SocketUnanswered(client);
+    ASSERT_TRUE(silent);
+    EXPECT_TRUE(silent->sent);
+    EXPECT_GE(silent->age, 20ms);
+
+    const s32 server = static_cast<s32>(SocketAccept(listener, nullptr, nullptr).value);
+    EXPECT_EQ(SocketSendTo(server, "y", 1, 0, false, nullptr, 0).value, 1);
+    char answer{};
+    EXPECT_EQ(SocketRecvFrom(client, &answer, 1, 0, false, nullptr, nullptr).value, 1);
+    EXPECT_FALSE(SocketUnanswered(client));
+    SocketClose(server);
+    SocketClose(client);
+    SocketClose(listener);
+}
+
 TEST_F(NetHostTest, NonBlockingRecvWouldBlock) {
     const s32 sock = static_cast<s32>(SocketCreate(AF_INET, SOCK_DGRAM, 0).value);
     auto addr = Loopback();

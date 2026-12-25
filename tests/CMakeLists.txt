@@ -384,6 +384,7 @@ add_executable(shadps4_net_test
     network/test_net_p2p_codec.cpp
     network/test_net_p2p_guest.cpp
     network/test_net_p2p_tcp.cpp
+    stubs/desync_stub.cpp
 )
 
 # Our TCP against the Linux kernel's TCP through a TUN device. Needs root or CAP_NET_ADMIN

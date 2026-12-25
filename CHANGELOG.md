@@ -18,6 +18,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 - Voice chat in online matches. You hear the other players; to talk yourself, start with `-VoiceChat on`. The microphone is
   only open while you are connected to other players, and only speech is sent. Players can be muted in the game's own list.
   Everyone who wants to talk or listen needs this version. Online Team Play and EASHL also need a server with voice chat.
+- The log names a server port that never answered ("Server port ... did not answer within 30 s"), for example when a
+  firewall or security program blocks it. The game itself only shows "Network connection issue".
 
 ## 0.4.22 — Club logos, Custom Match invites, sign back in without a restart and clean menu text
 
