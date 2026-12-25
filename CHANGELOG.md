@@ -10,6 +10,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
   Before, every press also reached the menu behind it: Cross opened a menu tile, and the window stayed open.
 - The Enter Code window (Customize) and the store windows keep the controller in the same way. Before, closing one with
   Cross also opened the menu tile behind it, and Circle left the menu instead of closing the window.
+- Live rink: a double minor now shows as 4 minutes (before: 5), a major as 5 (before: 10) and
+  a misconduct as 10.
 
 ## 0.4.22 — Club logos, Custom Match invites, sign back in without a restart and clean menu text
 
