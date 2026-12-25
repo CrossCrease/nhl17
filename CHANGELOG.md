@@ -4,6 +4,9 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- The game no longer contacts EA's own servers at start-up or when a match link fails. Four addresses lead to the player's
+  own PC, where nothing answers.
+
 ## 0.4.22 — Club logos, Custom Match invites, sign back in without a restart and clean menu text
 
 - Club logos now show in the TV-style banners of EASHL club matches: the intro, the player banners and the end of the game.

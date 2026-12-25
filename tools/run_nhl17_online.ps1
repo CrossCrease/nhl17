@@ -44,11 +44,15 @@ $userPath = Join-Path $dataPath 'user'
 $session = Join-Path $dataPath ('logs\online-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 New-Item -ItemType Directory -Path $session -Force | Out-Null
 $hostOverrides = Join-Path $session 'host_overrides.json'
-[ordered]@{
+$overrides = [ordered]@{
     _pack = [string]$connection.pack
     _server = $ServerAddress
     $connection.redirector_hostname = $ServerAddress
-} | ConvertTo-Json | Set-Content -LiteralPath $hostOverrides
+}
+# EA's own servers, which the game still calls at start-up and when a match link fails: they lead to this PC,
+# where nothing answers, so nothing reaches EA.
+foreach ($name in 'rl.data.ea.com', 'pin-river.data.ea.com', 'gosca.ea.com', 'demangler.ea.com') { $overrides[$name] = '127.0.0.1' }
+$overrides | ConvertTo-Json | Set-Content -LiteralPath $hostOverrides
 
 # run_nhl17.ps1 seeds missing defaults; do it first so there is a profile to back up.
 $runtimePath = (Resolve-Path -LiteralPath $RuntimeDirectory).Path

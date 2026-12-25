@@ -72,11 +72,14 @@ try {
         $user.shadnet_email = ''
         $user.shadnet_enabled = $true
         $hostOverrides = Join-Path $session 'host_overrides.json'
-        [ordered]@{
+        $overrides = [ordered]@{
             _mode = $mode
             _server = $serverAddress
             $target.redirector_hostname = $serverAddress
-        } | ConvertTo-Json | Set-Content -LiteralPath $hostOverrides
+        }
+        # EA's own servers: see run_nhl17_online.ps1
+        foreach ($name in 'rl.data.ea.com', 'pin-river.data.ea.com', 'gosca.ea.com', 'demangler.ea.com') { $overrides[$name] = '127.0.0.1' }
+        $overrides | ConvertTo-Json | Set-Content -LiteralPath $hostOverrides
     }
     if ($mode -ne 'default') {
         $config | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $configPathRuntime
