@@ -189,3 +189,467 @@ until 8:43). So when `Team_PPGoals` goes up, the reader drops the other team's m
 **Offside.** `Team_IsOffside` is 1 for the team that is offside while the linesman waits (delayed
 offside). `Team_OffsideNum` counts the whistles (seen going up on 2026-12-15). `Team_IcingNum` should do
 the same for icing; it was not seen going up yet.
+
+## 2026-12-15 - individual scoring (1.00)
+
+Compared the 81 signed integers in Player_GoalsScored and Player_GoalsAssisted with
+Team_Score in the offline named-variable recording (watch_vars.py, 51.59 s, away 1 to 2, slot 58 scored, 50 and 52 assisted).
+Indices here are absolute, starting at 1. Reject a snapshot when team totals disagree.
+The recordings establish counter changes only. Online reporting, player names and Action
+Tracker video export still need verification. No video is present in the position stream.
+
+In the 1.00 test profile, user/temp/<title ID>/replayPS4 contains Audio.replay and
+RenderLowFidelity.replay. The offline CrossCrease inspector found 12630 complete render
+records and 5 undecodable markers. Records start on 512-byte boundaries with RPLY,
+an LZ4 frame and YLPR. Decoded records include SkaterHome_ and SkaterAway_ tables.
+No decoded record started with a recognized MP4, WebM, RIFF or Ogg header. This is
+evidence of game state, not a verified way to export video. Keep raw files local.
+
+### 2026-12-15 - scoring verified in Play Now 1.00
+
+CPU vs CPU, Marchand (63), Backes and Chara, first period 19:25 (34950 ticks). The scorer and time matched the on-screen
+Action Tracker. The assist names came from the live player arrays. Path to replay:
+Pause > Action Tracker. A rotating capture of the live game also saved the scoring play automatically. Select the goal and press Cross.
+Captured the rendered game client area with PrintWindow, flags 3, at 1280x720. Cropped
+the video panel only. The runtime dump went through the title's server parser, snapshot,
+website cleaner, recorder and score correction. The stored scorer matched. Both Chromium
+and the Windows launcher played the reviewed silent clip through the local video endpoint.
+This does not test online transport or automatic Action Tracker selection.
+
+## 2026-12-15 - individual box score, Play Now 1.00
+
+Read Player_SkaterIndex or Player_GoalieIndex from each of the 80 player slots.
+Add one to a valid index to access the 71-entry Skater or 11-entry Goalie
+array. Each side occupies 35 skater and five goalie indices. A negative index
+has no record. Player_PlayedSeconds and Player_PenaltyMin use player slots.
+The new runtime produced 36 skaters and two goalies. Verified the full rows
+through the game server parser, snapshot, website cleaner and replay encoder.
+In vars17 the skater shots summed to 6 and 6, faceoffs won to 4 and 3,
+plus/minus to -10 and +10. A separate BaseOnly run gave Marchand one shot
+and Gibson one shot against. This run did not show nonzero individual PIM
+or blocked shots. Verify those in a penalty game. No 1.08 or online test.
+
+The Action Tracker clip still requires the game to display the event. No
+automatic background renderer or automatic public client upload is enabled.
+
+## 2026-12-15 - automatic local goal scene extraction, PS4 1.00
+
+The replayPS4 RenderLowFidelity file contains LZ4 frames bracketed by RPLY
+and YLPR. In decoded skater keyframes, the little-endian double at byte 6
+is time in seconds. The MD@ model label ending in -Puck has XYZ floats 47
+bytes after the beginning of that label. Compare X and Z in metres against
+report decimetres using the approach to the net. The local research reader
+checks the clock against a 30 Hz count across the entire scene. The raw
+records are session data. They stay out of public archives and releases.
+
+CUSA04326 base game, nhl17-new4 offline report and its replay. The first
+period goals at 11:45 and 3:37 aligned independently to scene times 291.747
+and 469.480 s. The offset drifted by about 17 seconds between them. The
+two saved windows contained 250 records apiece. A constant clock offset
+would have missed the second goal. No cross-process rendering test.
+
+## 2026-12-15 - replay model and pose mapping, PS4 1.00
+
+Offline inspection of RenderLowFidelity records found a row directory at
+the offset in the last four decoded bytes. Variable-length sizes describe
+the rows. Changes use literal bytes and skip/copy runs against a keyframe.
+Model labels have a session-dependent prefix. Match the suffix to the
+receiving model and its exact XYZ to field 8 of a numbered pose (zero-based).
+Retain receiver object references. Pose fields 10 and 11 are a count and
+a variable array with a two-byte header and 18 bytes per entry. Players
+also have a 48-byte field 12. The field meanings are still under study.
+
+CUSA04326 base game. In two offline AHL goal windows starting at records
+4814 and 10091, 16 actors matched per frame. Transferring to other frames
+in the same session (offsets -30 and +40) and decoding the result passed
+for ten frames each. The Boston/Anaheim recording failed the lineup check
+as expected. No cross-session playback verified. Do not enable this in
+a client or publish clips from this test.
+
+## 2026-12-16 - Action Tracker worker diagnostics, CUSA04326 1.00
+
+Two base-only CPU matches, Anaheim at Detroit. Keep all test recordings
+private. Only disposable offline receivers were modified. No runtime or
+player input changes.
+
+* Native deltas split on even one equal byte. Rebuilding 500 records
+  (258 to 507 and 1860 to 2109) reproduced the decoded bytes exactly.
+  Recompressing the 19:31 first-period goal with new LZ4 blocks and waiting
+  for cache eviction led to actual playback. A read-only comparison found
+  135 rebuilt frame prefixes and no original ones during playback.
+* The 19:31 goal matched 14 puck trail samples. A shot chosen by clock
+  alone accessed another part of the recording. Verify actual event reads.
+  The second session used a different line during its own 14:41 goal.
+  Reuse the receiving session's own earlier poses for changes between
+  bench and skating. Bench field 8 had size 2, active size 16. In the
+  second session the player pose indices differed from the source.
+* The named puck's 752-byte field contains 64-byte motion samples from
+  offset 80, count at 720. A second numbered pose (400 in the source,
+  397 in this receiver) has six fields, with a count followed by 48 bytes
+  per transform and four bytes per time. Copy the complete motion tail,
+  retaining the receiver header. Without that second pose the native
+  camera showed a low puck instead of the high shot.
+* In an isolated test, 170 frames of the source scene mapped to receiver
+  records 2028 to 2197. The 16 pose tails and puck transforms matched the
+  source in every frame. This experiment permits decoded size changes
+  only in the disposable test. Keep strict checks on by default.
+* With the archived AHL match the local extractor's full index requested
+  3,339,190,400 bytes. Probing LZ4 block boundaries and validating the
+  selected windows requested 117,463,324 bytes for the index alone.
+  Same 1,275 keyframes and both matched goal files. Warm-cache CPU time
+  for indexing fell from 1.08-1.27 seconds to 0.22-0.27. These are local
+  Python measurements. No live match frame-time impact was established.
+
+* A read-only whole-slot comparison found 101 replacement blocks and no
+  earlier versions after eviction. The second instance played the mapped
+  goal in its own Action Tracker. A wide angle showed Detroit number 40,
+  and the overhead view showed the puck in the net. This is one offline
+  proof only. The receiver menu still names its own event. Bind video to
+  the source game, period and ticks, never to the receiving event.
+* For this proof the receiver template and camera cuts were selected
+  manually. Need automatic matching, reliable cache replacement, strict
+  limits on the data crossing machines, and live performance testing.
+  Do not deploy or send raw game records to a server.
+
+## 2026-12-16 - in-match capture and automatic receiver matching
+
+PS4 CUSA04326 1.00, offline Anaheim at Detroit, 60 Hz, CPU-controlled
+teams. Used the base-only test runtime with TimingLog and live reports.
+Nine 20-second phases in order: off, on, stress, off, stress, on, off, on,
+stress. Timing and reports stayed enabled throughout. For stress the
+watcher ran while an archived two-goal recording was extracted every
+five seconds. No goal occurred inside those nine intervals. Based on
+complete one-second VideoOut samples ending at flip_rate 0:
+
+| Extractor | Samples | Frames | Frames/s | Late | Max ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Off | 50 | 3026 | 59.88 | 0 | 34.00 |
+| Watching | 41 | 2461 | 59.42 | 0 | 33.72 |
+| Stress | 37 | 2195 | 58.80 | 0 | 33.73 |
+
+These include transitions from 30 Hz cutscenes. The runtime changes its
+late-frame threshold with the target cadence. Different plays were sampled,
+so the FPS differences cannot be attributed to the watcher alone. The
+test excludes network transfer, background native rendering, encoding,
+spectator video and any extra cost of enabling live reports themselves.
+
+The continuing watcher extracted a new second-period goal at 11:34.
+All 16 approach samples matched. No late frames in the 11 seconds around
+file creation, including the 60 to 30 Hz transition. After the circular
+recording reused its first extents, a fresh index recovered the same file
+byte for byte. Index in time order but revalidate physical continuity.
+
+Two substitutions in the event yielded 16 or 17 visible actors. A late
+keyframe followed its first two deltas in physical order. Moving it before
+them restored the 30 Hz timestamps. A receiver catalog constructed from
+1,067 keyframes found stable role assignments. The offline job preserved
+2,780 actor pose tails and all 170 puck transform sequences. It fits its
+compressed slots, but 40 decoded frames exceed the original sizes by up
+to 7,863 bytes. Strict mode blocks this job. No native playback test of
+the new 11:34 scene. Do not publish experimental output.
+
+### 2026-12-16 — Offline receiver allocation and concurrent playback, 1.00
+
+The earlier per-record decoded-size comparison rejected valid motion.
+The private worker now keeps independent native high-water marks for
+keyframes and deltas within a single recording. These are empirical
+limits, not measurements of the game's allocation. When a delta is too
+large, including isolated equal bytes as literals can reduce the run
+directory. Decode back to the exact mapped frame, preserve key cadence,
+and keep every compressed slot and its offset. The 11:34 event passed
+these checks. In a separate receiver it first exceeded the observed
+key peak by 1,196 bytes. Replaying a growing snapshot triggered an
+automatic retry that reproduced the full snapshot's 170 records exactly.
+
+In a fresh ANA at DET worker the first-period 9:08 goal was the receiver
+event for the earlier 19:31 goal. The worker selected the goal from the
+Action Tracker list, then a read-only comparison found 101 replacement
+slot matches and zero original matches, up from zero of either before
+selection. The rendered camera followed Detroit number 40. The inbox
+received only the cropped MP4. The local website attached it to 19:31,
+served a range request, and retained its link after finalization.
+
+A second CPU vs CPU game ran concurrently on the same RTX 5090 host.
+Six runs of the same event each covered 14 seconds of native Action
+Tracker playback, window capture, H.264 encoding, private loopback HTTP
+upload, website transcoding, attachment and range verification. The
+extractor watched the second match during the last five runs. No source
+goal occurred during those intervals. Its subsequent 4:01 goal matched
+13 approach samples. The baseline followed shutdown of the renderer.
+
+| Player, complete VideoOut intervals ending at flip_rate 0 | Intervals | Frames | Frames/s | Late | Max ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Concurrent renderer and local delivery | 68 | 4104 | 59.87 | 0 | 33.774 |
+| Player alone | 64 | 3871 | 59.94 | 0 | 33.487 |
+
+Across both frame rates there were zero reported late frames in 80
+concurrent and 87 baseline intervals. The local PUT took 6.5 to 36.5 ms
+(median 9.0 ms). Total elapsed capture through range verification was
+14.87 to 15.11 seconds. The windows include cadence changes and different
+plays. This does not isolate a causal FPS cost or measure internet upload,
+online input latency, worker startup, mapping, cache verification, or a
+complete live goal-to-website delay. No production service was changed.
+
+In a further same-roster session, the receiver needed more shifts to
+supply missing player poses before it could accept the earlier 11:34
+goal. The menu had a light away badge and a red home badge. Reading
+the GOAL text instead of the badge allowed selection of the second goal
+in the list, the 15:26 event. The first cache sample saw only 31
+replacement slots. A later one saw 96 and no originals. Resuming the
+test produced a 14-second clip with Anaheim number 16 scoring. The
+local website stored it under the original second-period 11:34 goal.
+The worker now retries incomplete cache reads and rejects any observed
+original slot. These checks are experimental and cannot prove that
+every decoded model or camera frame is correct.
+
+The earlier 19:31 clip played alongside the rink in the local browser
+example and in a launcher test window. Both removed playback automatically.
+The launcher fetched a local MP4 using a simulated live update. Neither
+test used a public game server.
+
+A second-period recording had opaque gaps of one and seven allocation
+units. Preserve intervening bytes and cap each replacement at the
+original record's rounded extent. All three event windows from that
+worker decoded with 170 continuous frames each. Rechecking the earlier
+receiver samples preserved decoded frames and offsets for both scenes.
+The 11:34 output retained 1,471 additional original padding bytes.
+
+Do not infer missing pose indices from a matching roster. Only one of
+33 jointly observed skaters had the same pose index in two of these
+sessions. Missing substitutions still block rendering until the worker
+has seen the appropriate skaters. The lab process handles one compatible
+event at a time. Provisioning, worker recycling, camera trimming and
+network delivery from live players remain open. No guarantee of every
+goal or of performance on other hardware.
+
+### 2026-12-16 — Automated cross-period worker test
+
+The 1.00 worker held 140 original records for its 1:06 second-period
+goal. Playing other clips left them cached. Letting the worker resume
+into the third period reduced the count to 84, then 58, then zero.
+The worker checks before auto-pause and again before writing. Holding
+the period trigger and pressing left in Action Tracker selects the
+previous period. The input is confined to the reserved worker.
+
+With the worker playing in the third period, one invocation processed
+the earlier 19:31 recording through extraction, preparation, worker
+pause, period selection, playback, capture and private local HTTP
+delivery. There were 14 approach matches. The worker read 32 then 76
+mapped records and no originals. The 4,061,072-byte MP4 showed Detroit
+number 40. The website test archive kept it under the original goal,
+including after finalization. The browser preview and launcher harness
+both played that MP4 and dismissed the video automatically.
+
+The opposite-end 4:01 source remained blocked. Even with 34 skaters
+observed, one required home skater had no active pose in the catalog.
+The test used an already running worker and a saved source recording.
+Live online transfer and unattended coverage of all goals remain open.
+
+### 2026-12-16 — Bench mapping and online upload timing
+
+On NHL 17 1.00, a seated pose stores X and Z in the first eight bytes
+of field 9. Matching those bytes to the named model at offsets 16 and
+24 of field 0 gave the same pose index as active play for all 34
+observed skaters in one offline receiver. Require unique matches over
+at least three distinct timestamps spanning five seconds. Check roster
+and rig compatibility before carrying the source motion into the local
+slot. This resolved SkaterHome_7 at slot 338 in that session and let
+the 4:01 source pass preparation. Slot numbers are session evidence,
+never constants. Playback quality for this case still needs inspection.
+
+With Detroit's goalie pulled in a private online match, the goalie had
+a short bench pose and a sixth skater could be active. A sampled check
+mapped 145 of 146 selected frames without the active home goalie and
+rejected one unsupported strength. This checks role sets only.
+
+Two 720p base clients on one RTX 5090 played through regulation and
+overtime on a local server. During the monitored interval through the
+end of overtime, 60 Hz gameplay averaged 59.73 and 59.71 FPS. During
+timing intervals overlapping 32 local HTTP uploads of a saved
+4,061,072-byte native goal video the clients averaged 59.98 and 60.00
+FPS. The other gameplay intervals averaged 59.72 and 59.69 FPS.
+The comparison is observational. The score was 0–0 through overtime.
+The run did not measure encoding a fresh online goal or WAN delivery.
+
+### 2026-12-16 — Native video from a private Online Versus match
+
+NHL 17 1.00 recorded five Detroit goals against Anaheim. A fresh extraction
+from each client's saved replay yielded five 250-record scenes with
+independent puck alignment. The first client reported 10:43 where the
+second reported 10:44. Match on the source client's clock first, then
+require a unique matching puck trail and period before linking across
+clients. Never round the clock and assume two goals are identical.
+
+One delta at physical index 123 decoded at tick 131 against its own key.
+Both indices are relative to the selected 170-record window. In a separate
+receiver, physical index 28 belonged at tick 41. Reorder for decoding only
+when a single permutation passes the complete 30 Hz clock check. Preserve
+each physical index and allocation when encoding for the receiver.
+
+At the circular boundary, records continued at zero and in a separate
+overflow area. Following both cursors with the recorded key positions and
+delta timestamps recovered the 6:05 goal. Later windows contained a run of
+displaced deltas in overflow. Require one matching run and full decode
+before accepting a scene. These were observed layouts in this match.
+Other matches may differ. No synthesized motion or replacement frames.
+
+An isolated base-game CPU match rendered the 16:20 goal using a different
+period's event. Cache checks saw 93 mapped slots and no originals. The
+private HTTP inbox accepted 5,812,322 bytes. Two more sessions delivered
+14:20 and 17:42. The first two clips show different plays by number 51.
+Local website archive checks returned partial MP4 data for all three.
+The website preview played a clip alongside the rink. Rendering happened
+after capture and took minutes waiting for compatible events. This does
+not measure real-time delivery, remote transport or player impact.
+
+### 2026-12-16 — Five private goal clips and camera validation
+
+All five NHL 17 1.00 goals from the controller test now have 14-second
+native video clips. All five played in the local browser preview. After
+finalizing the local website archive, each period and tick pair matched
+one stored video and all five SHA-256 digests verified. The archive
+returned chronological order rather than upload order. The launcher
+test used a simulated visible rink rectangle in an offscreen window
+and the archive's 16:20 goal. It fetched the MP4, moved playback below
+the rink at narrow width and closed the player at the end.
+
+An opposite-end lab trial loaded 83 mapped records with zero originals
+but followed the wrong goalie. Reject that combination before staging.
+For the matching-end retry, the replay bar had edge values on both sides
+of the brightness cutoff. Compare the same three columns on consecutive
+rows when locating the upper edge. The retry kept the same selection,
+saw 98 mapped records and produced the 6:05 clip. Only this retry was
+attached to the goal. The 10:43 render used the second client's 10:44
+recording, verified against the first client's puck trail.
+
+The split-slot reader round-tripped three recorded windows through
+temporary files without changing the saved sources. Live performance
+with five renders and network uploads remains untested. The test
+required separate worker launches, retries and review.
+
+### 2026-12-16 — Scoreless standby playback
+
+An isolated NHL 17 1.00 CPU game can supply an ordinary Action Tracker
+shot even at 0–0. The private test used the same Anaheim and Detroit
+rosters as the saved Online Versus match. Match the net direction and
+align the shot's puck trail independently. Preserve strict net checks
+on the source goal. Count both shots and goals in the menu and skip
+faceoffs. Check the shot label again before playback.
+
+A 45-second-old shot still had 170 original records cached in one run.
+Check candidate records before pausing and repeat the check at staging.
+Switching between mapped entries once froze playback despite a positive
+read check. Use one worker per clip and reject frozen video. Ordinary
+unmodified shots switched successfully. One saved receiver could map
+only two of the five goals within its frame and slot limits. Keep these
+limits and retry other workers.
+
+In the hands-free run the scoreless worker played the saved third-period
+17:42 goal using a first-period shot. It read 88 mapped slots and zero
+originals. Conversion through local HTTP delivery took 18.79 seconds
+after standby. Cold startup through delivery took about 173 seconds.
+The nine-second MP4 was 3,521,473 bytes. A separate local website archive
+test attached it by period and clock. The offscreen launcher fetched
+it, moved it below the rink on resize and dismissed it after playback.
+
+Parallel and serial mapping gave identical output for a separate trial
+of the same goal. Checking the first timestamp before parsing unrelated
+overflow footers, bounding speculative reads and fast decoding of short
+integers reduced the five-goal extraction from 13.4 to 7.4 seconds on
+the saved recording. All scenes matched byte for byte, including with
+Windows background priority. Each scene was 9.3 to 9.7 MB. These are
+local measurements. Continuous replenishment was tested with simulated
+jobs. Full-match frame times, network impact, simultaneous game workers
+and production delivery remain unverified.
+
+
+### 2026-12-16 — Online extraction and delayed scoring
+
+Two NHL 17 1.00 clients completed three periods of private Online Versus
+at 720p. Both clients' puck paths aligned with each of three saved goals.
+Each scene held 250 consecutive records. The live watcher saved the first
+two. The third needed reprocessing during the match. The score changed
+about 35 seconds after the puck stopped in the net at 4:51, when the
+clock already read 4:47. A single score increase and sustained evidence
+at one stopped clock recovered 4:51. Repeating extraction after the horn
+recovered only the last scene. Keep early scenes as the recording wraps.
+
+A first-period render froze. Another attempt exceeded a frame allocation
+by 406 bytes. A more recent shot fit in offline checks, pending a live
+cache check. The second goal passed automatic playback validation on
+retry with 88 mapped blocks and zero stale blocks. A nine-second clip
+reached the local archive after the horn in 20.76 seconds from warm
+assignment. The launcher played it over HTTP and closed the player.
+Neither of the other goals reached video delivery.
+
+On one RTX 5090 host the two clients averaged 59.90 and 59.95 FPS
+during running-clock intervals. A later single-worker phase averaged
+59.96 and 60.00 FPS with one and zero late frames. The earlier parallel
+stress phase had 49 and 22 late frames. A private loopback upload retry
+took 32 ms during play. These observations lack a matched control and
+exclude internet transfer. The old test server rejected extended rink
+reports. The local archive used the current parser on the client reports
+in parallel. Public delivery and rapid consecutive goals remain unverified.
+
+### 2026-12-18 - NHL 17 1.00 replay playback and slot eligibility
+
+The same offline profile offered Toronto instead of Detroit on a later
+Play Now date. Verified the two English 720p CPU selection labels at
+native resolution. Cycling the home team until the selected label matched
+restored the intended matchup. Compare all 38 roster entries again before
+mapping. This only establishes the Anaheim at Detroit test pairing.
+
+Four native playback attempts exited in isolated workers, three with the
+reviewed second-period goal and one with the first-period goal. In each
+case the shot was recorded before all source skaters had taken a shift.
+The fourth failure occurred even with every required skater in the later
+catalog. Coordinate agreement at a bench seat and a successful 170-frame
+decode are insufficient. Compare first observed active poses to the start
+of each candidate slot. This rule excludes the four crashed attempts and the earlier frozen
+render. All three successful deliveries pass it. This is a correlation. The crash mechanism is still unproven.
+
+A new first-period render used the later 12:15 shot, after all required
+skaters had taken a shift. It verified 63 mapped records and no stale
+records, then delivered a 3,905,348-byte clip via authenticated loopback
+PUT in 19.25 seconds from warm assignment. Cold preparation took several
+minutes. Comparing the complete mapped files to the extracted scenes
+confirmed 2,752 active poses for the first goal and 2,720 for the second
+over 170 frames each, including puck motion. Both played on the local
+website and in the launcher.
+
+The reviewed second-period goal used a 15:57 shot after all required
+skaters had taken a shift. It verified 60 mapped blocks and zero stale
+blocks and delivered 3,276,785 bytes in 18.47 seconds once ready. All
+2,720 active poses and puck transfers matched over 170 frames. Both
+remaining goals needed separate offline workers. The local website and
+launcher each played the three resulting clips in sequence, closed the
+player, and opened each saved goal by its original period and clock.
+
+Local playback test with a separate five-goal archive on Windows. The
+website and launcher queued and played all five real clips, then dismissed
+the player. All five archived links decoded and played in each client.
+The test used delayed delivery and HTTP range reads on loopback with
+existing video. It does not measure renderer throughput or internet
+latency. The public website has no video player in the deployed Matches
+script. No deployment or production test.
+
+## Players' numbers on 1.08, online (2026-12-24)
+
+Ranked Online Versus, Anaheim against Buffalo, two muted 1.08 clients (Precise), 60 fps throughout, three periods, overtime and
+shootout. Both clients reported the same players; the server confirmed the feed.
+
+- Ice time, shots, plus/minus, penalty minutes, hits and faceoffs taken of all 36 skaters equal the game's Box Score
+  (ice time within the last second: the feed stopped just before the end).
+- The last snapshot also had both goalies with the other team's shots (11 and 18).
+- A second match, Anaheim against Anaheim, ended 1-0. The scorer, plus/minus on both sides and ice time equal the Box Score
+  ("N. Ritchie (1) (Unassisted)"), and players with the same name and number on both teams stay apart.
+- A private Online Team Play game (San Jose at Pittsburgh, 1-0): goal, both assists, passes and Murray's goal against equal the
+  Box Score ("J. Pavelski (1) (P. Martin, J. Thornton)").
+- In that game, the second of a session, all names were missing until the first intermission. At the start of a match
+  `Player_LastName` still holds the players of the match before; their names were found and the search was not repeated. It
+  now runs again when the players change. Checked: Anaheim against Anaheim, then Buffalo at Carolina in the same
+  session, all names there from the first report with player numbers.
+- Buffalo's skaters add up to 10 shots, the team total is 11. The game's own page has the same difference.
+- `offsides`, `ppChances` and the whole match's four penalties were right. The double minor was sent as 5 minutes: fixed, see
+  the severity list above.
+- In 589 snapshots the skaters' hits, blocked shots and faceoffs won always equalled the team totals.
