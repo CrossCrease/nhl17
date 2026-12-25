@@ -6,6 +6,10 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 - The game no longer contacts EA's own servers at start-up or when a match link fails. Four addresses lead to the player's
   own PC, where nothing answers.
+- The player profile window (View Profile on a leaderboard) keeps the controller until it is closed, and Circle closes it.
+  Before, every press also reached the menu behind it: Cross opened a menu tile, and the window stayed open.
+- The Enter Code window (Customize) and the store windows keep the controller in the same way. Before, closing one with
+  Cross also opened the menu tile behind it, and Circle left the menu instead of closing the window.
 
 ## 0.4.22 — Club logos, Custom Match invites, sign back in without a restart and clean menu text
 

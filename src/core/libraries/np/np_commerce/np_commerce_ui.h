@@ -40,7 +40,10 @@ struct CommerceDialogState {
 };
 
 class CommerceDialogUi final : public ImGui::Layer {
+    void ReleaseCapture();
+
     bool first_render{false};
+    bool capture_held{false};
     CommerceDialogState* state{};
     CommonDialog::Status* status{};
     s32* result{};

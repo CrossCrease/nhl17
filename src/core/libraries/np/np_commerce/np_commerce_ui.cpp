@@ -6,6 +6,7 @@
 #include "common/logging/log.h"
 #include "core/libraries/np/np_commerce/np_commerce_ui.h"
 #include "imgui/imgui_std.h"
+#include "imgui/renderer/imgui_core.h"
 
 using namespace ImGui;
 using namespace Libraries::CommonDialog;
@@ -132,8 +133,9 @@ CommerceDialogUi::~CommerceDialogUi() {
 }
 
 CommerceDialogUi::CommerceDialogUi(CommerceDialogUi&& other) noexcept
-    : Layer(other), first_render(other.first_render), state(other.state), status(other.status),
-      result(other.result) {
+    : Layer(other), first_render(other.first_render), capture_held(other.capture_held),
+      state(other.state), status(other.status), result(other.result) {
+    other.capture_held = false;
     other.state = nullptr;
     other.status = nullptr;
     other.result = nullptr;
@@ -141,7 +143,10 @@ CommerceDialogUi::CommerceDialogUi(CommerceDialogUi&& other) noexcept
 
 CommerceDialogUi& CommerceDialogUi::operator=(CommerceDialogUi&& other) noexcept {
     if (this != &other) {
+        ReleaseCapture();
         first_render = other.first_render;
+        capture_held = other.capture_held;
+        other.capture_held = false;
         state = other.state;
         status = other.status;
         result = other.result;
@@ -156,7 +161,15 @@ CommerceDialogUi& CommerceDialogUi::operator=(CommerceDialogUi&& other) noexcept
     return *this;
 }
 
+void CommerceDialogUi::ReleaseCapture() {
+    if (capture_held) {
+        ImGui::Core::ReleaseGamepadInputCapture();
+        capture_held = false;
+    }
+}
+
 void CommerceDialogUi::Finish(CommerceResult r) {
+    ReleaseCapture();
     if (result) {
         *result = static_cast<s32>(r);
     }
@@ -173,6 +186,12 @@ void CommerceDialogUi::Draw() {
     if (status == nullptr || *status != Status::RUNNING || state == nullptr) {
         return;
     }
+    // The game keeps running its own screen behind this window, see NpProfileDialogUi::Draw.
+    if (!capture_held) {
+        ImGui::Core::AcquireGamepadInputCapture();
+        capture_held = true;
+    }
+
     const auto& io = GetIO();
     const ImVec2 window_size{std::min(io.DisplaySize.x, 520.0f),
                              std::min(io.DisplaySize.y, 380.0f)};
@@ -248,6 +267,9 @@ void CommerceDialogUi::Draw() {
         Spacing();
 
         const char* action = ModeActionLabel(state->mode);
+        bool purchased = false;
+        bool close =
+            IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || IsKeyPressed(ImGuiKey_Escape, false);
         const auto ws = GetWindowSize();
         const float n = action ? 2.0f : 1.0f;
         SetCursorPos({ws.x / 2.0f - (BUTTON_SIZE.x * n + 10.0f * (n - 1.0f)) / 2.0f,
@@ -258,18 +280,23 @@ void CommerceDialogUi::Draw() {
                 LOG_INFO(Lib_NpCommerce, "CommerceDialog: action '{}' mode={} target='{}'", action,
                          static_cast<s32>(state->mode),
                          state->targets.empty() ? "" : state->targets.front());
-                Finish(CommerceResult::PURCHASED);
+                purchased = true;
             }
             SameLine();
         }
         if (Button("Close", BUTTON_SIZE)) {
-            Finish(CommerceResult::USER_CANCELED);
+            close = true;
         }
         // Default focus on Close so a stray confirm press dismisses, never buys.
         if (first_render) {
             SetItemCurrentNavFocus();
         }
         EndGroup();
+        if (purchased) {
+            Finish(CommerceResult::PURCHASED);
+        } else if (close) {
+            Finish(CommerceResult::USER_CANCELED);
+        }
     }
     End();
 
