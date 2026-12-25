@@ -2790,8 +2790,17 @@ s32 PS4_SYSV_ABI sceNetSocketAbort(OrbisNetId s, s32 flags) {
 }
 
 s32 PS4_SYSV_ABI sceNetSocketClose(OrbisNetId s) {
+    // The game shows a general connection error or keeps waiting; the log names the port.
+    const auto silent = Core::Net::SocketUnanswered(s);
     const auto r = Core::Net::SocketClose(s);
     if (r.error == Error::Ok) {
+        if (silent && silent->age >= std::chrono::seconds{5}) {
+            LOG_WARNING(Lib_Net,
+                        "Server port {} {} within {} s. A firewall, security program or "
+                        "network filter may block it.",
+                        silent->port, silent->sent ? "did not answer" : "could not be reached",
+                        silent->age.count() / 1000);
+        }
         LogSocketClosed(s);
     }
     const s32 result = Return(r);

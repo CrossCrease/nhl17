@@ -4,6 +4,9 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- The log names a server port that never answered ("Server port ... did not answer within 30 s"), for example when a
+  firewall or security program blocks it. The game itself only shows "Network connection issue".
+
 ## 0.4.22 — Club logos, Custom Match invites, sign back in without a restart and clean menu text
 
 - Club logos now show in the TV-style banners of EASHL club matches: the intro, the player banners and the end of the game.
