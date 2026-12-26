@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<!-- Local QA only. Keep both players in the session and leave skaters to the game's AI.
+     Decline controller assignment before it changes the previous and new skater records.
+     CUSA04326 assignment routines at ELF 0x39c2c0 (1.08) and 0x396780 (1.00). -->
+<Patch>
+  <TitleID><ID>CUSA04326</ID></TitleID>
+  <Metadata Title="NHL 17" Name="CrossCrease computer-controlled test skaters" Author="CrossCrease" PatchVer="1.0" AppVer="01.08" AppElf="eboot.bin" isEnabled="true">
+    <PatchList>
+      <Line Type="bytes" Address="0x0079c2c0" Value="31c0c3"/>
+    </PatchList>
+  </Metadata>
+  <Metadata Title="NHL 17" Name="CrossCrease computer-controlled test skaters" Author="CrossCrease" PatchVer="1.0" AppVer="01.00" AppElf="eboot.bin" isEnabled="true">
+    <PatchList>
+      <Line Type="bytes" Address="0x00796780" Value="31c0c3"/>
+    </PatchList>
+  </Metadata>
+</Patch>

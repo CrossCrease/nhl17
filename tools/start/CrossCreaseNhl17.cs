@@ -51,7 +51,7 @@ namespace CrossCrease.Nhl17
 
         static readonly Regex OnlineIdPattern = new Regex("^[a-zA-Z0-9_-]{3,16}$");
         static readonly Regex ServerPattern = new Regex("^[a-zA-Z0-9.:-]+$");
-        static readonly string[] Switches = { "BaseOnly", "AllowMultipleInstances", "TimingLog", "RecoverLateFlips" };
+        static readonly string[] Switches = { "BaseOnly", "ComputerPlays", "AllowMultipleInstances", "TimingLog", "RecoverLateFlips" };
         static readonly UTF8Encoding Utf8 = new UTF8Encoding(false);
         static StreamWriter log;
 
@@ -203,6 +203,7 @@ namespace CrossCrease.Nhl17
 
         static int PlaySession(Dictionary<string, string> options, string game, string dataPath, string userPath, string artifacts, string session)
         {
+            bool computerPlays = options.ContainsKey("ComputerPlays");
             bool baseOnly = options.ContainsKey("BaseOnly");
             bool allowMultipleInstances = options.ContainsKey("AllowMultipleInstances");
             // Graphics options, as in run_nhl17.ps1: 900p is the game's own render resolution.
@@ -226,6 +227,9 @@ namespace CrossCrease.Nhl17
             string server = Option(options, "ServerAddress");
             if (server == null || server == "default") server = Text(connection, "server_address");
             if (!ServerPattern.IsMatch(server)) throw new Failure("Invalid server address: " + server);
+            System.Net.IPAddress localAddress;
+            if (computerPlays && (!System.Net.IPAddress.TryParse(server, out localAddress) || !System.Net.IPAddress.IsLoopback(localAddress)))
+                throw new Failure("Computer-controlled test games require a loopback server.");
             string onlineId = Option(options, "OnlineId") ?? "NHL17Player";
             if (!OnlineIdPattern.IsMatch(onlineId)) throw new Failure("Invalid online ID: " + onlineId);
             string trustPatch = Path.Combine(connectionPath, Text(connection, "trust_patch_file"));
@@ -335,7 +339,7 @@ namespace CrossCrease.Nhl17
 
                 string arguments = "--show-fps -g \"" + gamePath + "\"";
                 if (baseOnly) arguments += " --ignore-game-patch";
-                string patchFile = CombinePatches(resolution, trustPatch, artifacts, "online");
+                string patchFile = CombinePatches(resolution, trustPatch, artifacts, "online", computerPlays);
                 if (patchFile != null) arguments += " -p \"" + patchFile + "\"";
 
                 var start = new ProcessStartInfo(exe, arguments)
@@ -381,7 +385,7 @@ namespace CrossCrease.Nhl17
                         Pump(process.StandardError.BaseStream, Path.Combine(artifacts, "online.stderr.log"))
                     };
                     File.WriteAllText(Path.Combine(artifacts, "online.pid"), process.Id.ToString(CultureInfo.InvariantCulture) + "\r\n");
-                    WriteRunInfo(Path.Combine(artifacts, "online.run.json"), process.Id, started, exe, config, patchFile, resolution);
+                    WriteRunInfo(Path.Combine(artifacts, "online.run.json"), process.Id, started, exe, config, patchFile, resolution, computerPlays);
                     Log("Game process " + process.Id + " started; waiting for it to close.");
                     process.WaitForExit();
                     foreach (var pump in pumps) pump.Join(5000);
@@ -469,7 +473,7 @@ namespace CrossCrease.Nhl17
         // shadPS4 takes one patch file. The CrossCrease compatibility patch and the resolution patch (each
         // with entries for 1.00 and 1.08; the runtime applies those matching the game version) are
         // combined with the server trust patch.
-        static string CombinePatches(string resolution, string trustPatch, string artifacts, string label)
+        static string CombinePatches(string resolution, string trustPatch, string artifacts, string label, bool computerPlays)
         {
             var files = new List<string>();
             string patches = Path.Combine(ToolsDirectory, "..", "patches");
@@ -480,6 +484,12 @@ namespace CrossCrease.Nhl17
                 string resolutionPatch = Path.GetFullPath(Path.Combine(patches, "nhl17-resolution-" + resolution + ".xml"));
                 if (!File.Exists(resolutionPatch)) throw new Failure("The resolution patch is missing: " + resolutionPatch + ". Reinstall the NHL 17 runtime from the launcher.");
                 files.Add(resolutionPatch);
+            }
+            if (computerPlays)
+            {
+                string testPatch = Path.GetFullPath(Path.Combine(patches, "test", "nhl17-test-computer-plays.xml"));
+                if (!File.Exists(testPatch)) throw new Failure("Computer-controlled skaters require the developer test patch.");
+                files.Add(testPatch);
             }
             files.Add(Path.GetFullPath(trustPatch));
             if (files.Count == 1) return files[0];
@@ -519,7 +529,7 @@ namespace CrossCrease.Nhl17
         }
 
         static void WriteRunInfo(string path, int processId, DateTime started, string exe,
-            Dictionary<string, object> config, string patchFile, string resolution)
+            Dictionary<string, object> config, string patchFile, string resolution, bool computerPlays)
         {
             string hash;
             using (var sha = SHA256.Create())
@@ -528,6 +538,7 @@ namespace CrossCrease.Nhl17
             var gpu = Section(config, "GPU");
             var info = new Dictionary<string, object>();
             info["ProcessId"] = processId;
+            info["ComputerPlays"] = computerPlays;
             info["StartedUtc"] = started.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture);
             info["Executable"] = Path.GetFileName(exe);
             info["ExecutableSha256"] = hash;

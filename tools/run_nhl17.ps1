@@ -16,6 +16,7 @@ param(
     [string]$DataDirectory = '',
     [switch]$AllowMultipleInstances,
     [switch]$BaseOnly,
+    [switch]$ComputerPlays,
     # Render resolution: 900p is the game's own (1600x900 scaled to 1080p); 720p, 1080p and 1440p patch
     # it (720p for slower graphics cards).
     [ValidateSet('720p', '900p', '1080p', '1440p')][string]$Resolution = '900p',
@@ -27,6 +28,15 @@ param(
     [ValidateSet(60, 120)][int]$FrameRate = 60
 )
 $ErrorActionPreference = 'Stop'
+if ($ComputerPlays) {
+    [System.Net.IPAddress]$localAddress = $null
+    $server = if ($NetworkHostOverridesJson) {
+        (Get-Content -LiteralPath $NetworkHostOverridesJson -Raw | ConvertFrom-Json)._server
+    }
+    if (-not [System.Net.IPAddress]::TryParse([string]$server, [ref]$localAddress) -or -not [System.Net.IPAddress]::IsLoopback($localAddress)) {
+        throw 'Computer-controlled test games require a loopback server.'
+    }
+}
 $runtimePath = (Resolve-Path -LiteralPath $RuntimeDirectory).Path
 $gamePath = (Resolve-Path -LiteralPath $Game).Path
 $exe = Join-Path $runtimePath 'shadPS4.exe'
@@ -97,6 +107,9 @@ if ($BaseOnly) { $arguments += ' --ignore-game-patch' }
 $patchFiles = @()
 $compatibilityPatch = Join-Path $PSScriptRoot '..\patches\nhl17-compat.xml'
 if (Test-Path -LiteralPath $compatibilityPatch) { $patchFiles += (Resolve-Path -LiteralPath $compatibilityPatch).Path }
+if ($ComputerPlays) {
+    $patchFiles += (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\patches\test\nhl17-test-computer-plays.xml')).Path
+}
 if ($Resolution -ne '900p') {
     $patchFiles += (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..\patches\nhl17-resolution-$Resolution.xml")).Path
 }
@@ -170,6 +183,7 @@ try {
         LinearImageReadbacks = $config.GPU.readback_linear_images_enabled
         FastShaderMath = $config.GPU.fast_shader_math
         VblankFrequency = $config.GPU.vblank_frequency
+        ComputerPlays = [bool]$ComputerPlays
         Resolution = $Resolution
         InternalWidth = $config.GPU.internal_screen_width
         InternalHeight = $config.GPU.internal_screen_height

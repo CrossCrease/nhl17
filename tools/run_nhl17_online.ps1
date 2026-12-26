@@ -15,6 +15,7 @@ param(
     [string]$Password = '',
     [string]$RuntimeDirectory = '',
     [switch]$BaseOnly,
+    [switch]$ComputerPlays,
     # Graphics options, passed to run_nhl17.ps1 (see there).
     [ValidateSet('720p', '900p', '1080p', '1440p')][string]$Resolution = '900p',
     [ValidateSet('default', 'off', 'fsr', 'sharp')][string]$Scaling = 'default',
@@ -35,6 +36,12 @@ if (-not $RuntimeDirectory) { $RuntimeDirectory = Join-Path $scriptDirectory '..
 $connectionPath = (Resolve-Path -LiteralPath $ConnectionDirectory).Path
 $connection = Get-Content -LiteralPath (Join-Path $connectionPath 'server_connection.json') -Raw | ConvertFrom-Json
 if (-not $ServerAddress -or $ServerAddress -eq 'default') { $ServerAddress = [string]$connection.server_address }
+if ($ComputerPlays) {
+    [System.Net.IPAddress]$localAddress = $null
+    if (-not [System.Net.IPAddress]::TryParse($ServerAddress, [ref]$localAddress) -or -not [System.Net.IPAddress]::IsLoopback($localAddress)) {
+        throw 'Computer-controlled test games require a loopback server.'
+    }
+}
 if ($ServerAddress -notmatch '^[a-zA-Z0-9.:-]+$') { throw "Invalid server address: $ServerAddress" }
 $patchPath = Join-Path $connectionPath ([string]$connection.trust_patch_file)
 if (-not (Test-Path -LiteralPath $patchPath)) { throw "The server trust patch is missing: $patchPath" }
@@ -97,7 +104,7 @@ try {
     $presentArgs = @{}
     if ($Presentation) { $presentArgs.Presentation = $Presentation }
     $process = & (Join-Path $scriptDirectory 'run_nhl17.ps1') -Game $Game -RuntimeDirectory $runtimePath -DataDirectory $dataPath `
-        -Label 'online' -NetworkHostOverridesJson $hostOverrides -PatchFile $patchPath -BaseOnly:$BaseOnly `
+        -Label 'online' -NetworkHostOverridesJson $hostOverrides -PatchFile $patchPath -BaseOnly:$BaseOnly -ComputerPlays:$ComputerPlays `
         -Scaling $Scaling -RecoverLateFlips:$RecoverLateFlips -TimingLog:$TimingLog @presentArgs `
         -Resolution $Resolution -FrameRate $FrameRate -AllowMultipleInstances:$AllowMultipleInstances
     Remove-Item Env:\SHADPS4_SHADNET_PASSWORD -ErrorAction SilentlyContinue

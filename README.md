@@ -71,6 +71,21 @@ on both versions on loopback. On 1.08 the checks also covered Online Team
 Play, Online Shootout, Versus Play a Friend, HUT Play a Friend, HUT Online and Competitive
 Seasons, and Draft Champions Head-to-Head. Wine remains unverified.
 
+### CPU skaters for local testing
+
+For a two-client test of CUSA04326 on Windows, use separate muted test
+profiles, runtime directories and a loopback server address such as
+`127.0.0.2`. Pass `-ComputerPlays` on **both** launches with the developer
+starter (`play`), `run_nhl17_online.ps1` or `run_nhl17_server.ps1`.
+Use the same game version on both sides. The starter needs the matching
+XML in `patches/test`, which is excluded from release packages.
+
+Use the pads for menus, teams and player positions. Once play starts,
+leave the pads idle. The game keeps both network players connected and
+uses its own AI for skaters. Check `ComputerPlays` in the run record for
+both clients. Omit the switch and restart for normal controls.
+This is opt-in per process, independent of published slider settings.
+
 ### Game modes
 
 These modes are playable online on the CrossCrease server:

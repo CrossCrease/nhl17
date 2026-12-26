@@ -7,6 +7,7 @@ param(
     [switch]$ProfileScopes,
     [string]$RuntimeDirectory = (Join-Path $PSScriptRoot '..\runtime'),
     [switch]$AllowMultipleInstances,
+    [switch]$ComputerPlays,
     # Start the base game (1.00) without the update, for tests of the base game online.
     [switch]$BaseOnly
 )
@@ -90,6 +91,7 @@ try {
     if ($FrameStats) { $launcherArgs.FrameStats = $true }
     if ($ProfileScopes) { $launcherArgs.ProfileScopes = $true }
     if ($BaseOnly) { $launcherArgs.BaseOnly = $true }
+    if ($ComputerPlays) { $launcherArgs.ComputerPlays = $true }
     if ($hostOverrides) { $launcherArgs.NetworkHostOverridesJson = $hostOverrides }
     if ($mode -in 'crosscrease','custom') {
         $configuredPatch = [string]$selection.$mode.trust_patch_file
