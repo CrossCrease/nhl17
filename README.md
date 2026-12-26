@@ -54,6 +54,15 @@ Most players never build this project. They use the [CrossCrease launcher](https
 3. Open **Game settings** and select your game's `eboot.bin` (or its folder).
 4. Press **Play**. The first time, the launcher asks for your online ID (the server can stay `default`). The game then connects to the CrossCrease server. With **Start with the game update** turned off, the base game (1.00) starts online too; base-game players play online against other base-game players only.
 
+### Online settings preview
+
+On Windows, the updated CrossCrease starter checks for published settings
+when the NHL 17 CUSA04326 01.08 window opens and every 30 seconds while
+the game runs. The game server must support this preview. Downloads are
+automatic and cached separately for each server in the game's data folder.
+An unavailable download does not block Play. The preview only saves the
+settings. Matches still use the game's own tuning.
+
 ### Game modes
 
 These modes are playable online on the CrossCrease server:

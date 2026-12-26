@@ -14,7 +14,7 @@ $output = [IO.Path]::GetFullPath($Out)
 New-Item -ItemType Directory -Path (Split-Path -Parent $output) -Force | Out-Null
 & $compiler /nologo /target:winexe /optimize+ "/out:$output" `
     /r:System.dll /r:System.Core.dll /r:System.Xml.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll `
-    $source (Join-Path $PSScriptRoot 'diagnostics\CpuStudy.cs') (Join-Path $PSScriptRoot 'diagnostics\FaceoffReport.cs')
+    $source (Join-Path $PSScriptRoot 'start\OnlineSettings.cs') (Join-Path $PSScriptRoot 'diagnostics\CpuStudy.cs') (Join-Path $PSScriptRoot 'diagnostics\FaceoffReport.cs')
 if ($LASTEXITCODE -ne 0) { throw "csc failed ($LASTEXITCODE)" }
 Get-Item -LiteralPath $output | Select-Object FullName, Length, LastWriteTime
 

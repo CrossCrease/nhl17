@@ -37,7 +37,7 @@ namespace CrossCrease.Nhl17
         public Failure(string message) : base(message) { }
     }
 
-    static class Program
+    static partial class Program
     {
         static readonly Regex HostPath = new Regex(
             @"(https?://)|(?:[\\/](?:home|users)[\\/]|[a-z]:[\\/]|[\\/]{2}|(?:^|(?<=[\s""'=([{<,:;]))[\\/](?!app0/|dev/|sce_sys/|system/|\s|$))[^\r\n]*",
@@ -383,6 +383,9 @@ namespace CrossCrease.Nhl17
                     File.WriteAllText(Path.Combine(artifacts, "online.pid"), process.Id.ToString(CultureInfo.InvariantCulture) + "\r\n");
                     WriteRunInfo(Path.Combine(artifacts, "online.run.json"), process.Id, started, exe, config, patchFile, resolution);
                     Log("Game process " + process.Id + " started; waiting for it to close.");
+                    if (!baseOnly && caCertificate != "")
+                        WatchSettings(process, Text(network, "shadnet_webapi_server"),
+                                      Text(connection, "redirector_hostname"), caCertificate, dataPath);
                     process.WaitForExit();
                     foreach (var pump in pumps) pump.Join(5000);
                     if (timingLog) SaveTimingLog(userPath, session, started);
