@@ -335,7 +335,10 @@ namespace CrossCrease.Nhl17
 
                 string arguments = "--show-fps -g \"" + gamePath + "\"";
                 if (baseOnly) arguments += " --ignore-game-patch";
-                string patchFile = CombinePatches(resolution, trustPatch, artifacts, "online");
+                var competitive = baseOnly || caCertificate == "" ? null :
+                    CompetitiveSettings(gamePath, dataPath, Text(network, "shadnet_webapi_server"),
+                                        Text(connection, "redirector_hostname"), caCertificate);
+                string patchFile = CombinePatches(resolution, trustPatch, artifacts, "online", competitive);
                 if (patchFile != null) arguments += " -p \"" + patchFile + "\"";
 
                 var start = new ProcessStartInfo(exe, arguments)
@@ -472,7 +475,7 @@ namespace CrossCrease.Nhl17
         // shadPS4 takes one patch file. The CrossCrease compatibility patch and the resolution patch (each
         // with entries for 1.00 and 1.08; the runtime applies those matching the game version) are
         // combined with the server trust patch.
-        static string CombinePatches(string resolution, string trustPatch, string artifacts, string label)
+        static string CombinePatches(string resolution, string trustPatch, string artifacts, string label, XmlElement competitive)
         {
             var files = new List<string>();
             string patches = Path.Combine(ToolsDirectory, "..", "patches");
@@ -485,7 +488,7 @@ namespace CrossCrease.Nhl17
                 files.Add(resolutionPatch);
             }
             files.Add(Path.GetFullPath(trustPatch));
-            if (files.Count == 1) return files[0];
+            if (files.Count == 1 && competitive == null) return files[0];
             var combined = new XmlDocument();
             combined.Load(files[0]);
             for (int i = 1; i < files.Count; i++)
@@ -495,6 +498,8 @@ namespace CrossCrease.Nhl17
                 foreach (XmlNode metadata in document.SelectNodes("/Patch/Metadata"))
                     combined.DocumentElement.AppendChild(combined.ImportNode(metadata, true));
             }
+            if (competitive != null)
+                combined.DocumentElement.AppendChild(combined.ImportNode(competitive, true));
             string output = Path.Combine(artifacts, label + ".patch.xml");
             combined.Save(output);
             return output;
