@@ -56,17 +56,20 @@ Most players never build this project. They use the [CrossCrease launcher](https
 
 ### Online settings preview
 
-For NHL 17 CUSA04326 01.08 on Windows, use the updated runtime and starter
+For NHL 17 CUSA04326 01.00 and 01.08 on Windows, use the updated runtime and starter
 with a compatible CrossCrease server. The game receives settings during
 online checks. When a tuned match is created each player must confirm
-the same publication and all 56 Competitive values before setup.
+the same version-specific publication and all Competitive values before setup.
+Update 1.08 has 56 settings. The base game has 55 and omits minimum pass speed.
 If confirmation fails, verify that everyone has updated. No manual
 download or restart is needed between matches.
 
 New publications wait until the next match. Leaving restores the
 original preset. The other three styles and game files stay unchanged.
-Tested with two muted clients in Ranked Online Versus on loopback.
-Other modes and Wine remain unverified.
+Two muted Windows clients verified Ranked Online Versus and EASHL Drop-In
+on both versions on loopback. On 1.08 the checks also covered Online Team
+Play, Online Shootout, Versus Play a Friend, HUT Play a Friend, HUT Online and Competitive
+Seasons, and Draft Champions Head-to-Head. Wine remains unverified.
 
 ### Game modes
 

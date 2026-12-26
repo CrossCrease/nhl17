@@ -7,6 +7,7 @@
 #include <atomic>
 #include <cstring>
 #include <mutex>
+#include <span>
 #include <nlohmann/json.hpp>
 
 #include "common/logging/log.h"
@@ -30,7 +31,7 @@ struct Slider {
 };
 
 // CUSA04326 01.08 gTweakByGameStyle integer arrays, Competitive (index 2).
-constexpr Slider Sliders[] = {
+constexpr Slider Update[] = {
     {"_PLAYER_SPEED_HUMAN", 0x4936948, 0x40406a8, 50},
     {"_PLAYER_SPEED_CPU", 0x49368f0, 0x4040698, 50},
     {"AccelerationLevel", 0x49351e8, 0x40402e8, 65},
@@ -89,14 +90,76 @@ constexpr Slider Sliders[] = {
     {"GoalieCoverPuckFrequencyLevel", 0x4936000, 0x4040528, 33},
 };
 
-using Values = std::array<int, std::size(Sliders)>;
+// CUSA04326 01.00 has a single pass speed and no minimum speed row.
+constexpr Slider Original[] = {
+    {"_PLAYER_SPEED_HUMAN", 0x4881d98, 0x3f96768, 50},
+    {"_PLAYER_SPEED_CPU", 0x4881d40, 0x3f96758, 50},
+    {"AccelerationLevel", 0x4880638, 0x3f963a8, 65},
+    {"AccelerationLevelCPU", 0x4880690, 0x3f963b8, 65},
+    {"_PLAYER_AGILITY_HUMAN", 0x4881e48, 0x3f96788, 50},
+    {"_PLAYER_AGILITY_CPU", 0x4881df0, 0x3f96778, 50},
+    {"FatigueLevel", 0x4880378, 0x3f96328, 50},
+    {"FatigueEffectLevelCPU", 0x4880588, 0x3f96388, 50},
+    {"FatigueRecoveryLevel", 0x4880530, 0x3f96378, 50},
+    {"FatigueRecoveryLevelCPU", 0x48805e0, 0x3f96398, 50},
+    {"_SKATING_PENALTY_HUMAN", 0x48826e0, 0x3f96918, 0},
+    {"_SKATING_PENALTY_CPU", 0x4882688, 0x3f96908, 0},
+    {"_BACK_SKATING_PENALTY", 0x4883448, 0x3f96b88, 50},
+    {"_HUSTLE_EFFECT", 0x4881ea0, 0x3f96798, 0},
+    {"WristShotAccuracyLevel", 0x48809a8, 0x3f96448, 55},
+    {"WristShotAccuracyLevelCPU", 0x4880a00, 0x3f96458, 55},
+    {"WristShotPowerLevel", 0x4880a58, 0x3f96468, 50},
+    {"WristShotPowerLevelCPU", 0x4880ab0, 0x3f96478, 50},
+    {"SlapShotAccuracyLevel", 0x4880b08, 0x3f96488, 50},
+    {"SlapShotAccuracyLevelCPU", 0x4880b60, 0x3f96498, 50},
+    {"SlapShotPowerLevel", 0x4880bb8, 0x3f964a8, 50},
+    {"SlapShotPowerLevelCPU", 0x4880c10, 0x3f964b8, 50},
+    {"OneTimerAccuracyLevel", 0x48816b8, 0x3f96658, 50},
+    {"OneTimerAccuracyLevelCPU", 0x4881710, 0x3f96668, 50},
+    {"PassAssistLevel", 0x4880c68, 0x3f964c8, 33},
+    {"PassSpeedLevel", 0x4880cc0, 0x3f964d8, 50},
+    {"SaucerPassSpeedLevel", 0x4880dc8, 0x3f96508, 50},
+    {"PassAccuracyLevel", 0x4880d18, 0x3f964e8, 50},
+    {"PassAccuracyLevelCPU", 0x4880d70, 0x3f964f8, 50},
+    {"PassInterceptionLevel", 0x4880e20, 0x3f96518, 80},
+    {"PassInterceptionLevelCPU", 0x4880e78, 0x3f96528, 80},
+    {"PassReceptionLevel", 0x4880ed0, 0x3f96538, 33},
+    {"PassReceptionLevelCPU", 0x4880f28, 0x3f96548, 33},
+    {"_PASS_RECEPTION_REACTION_HUMAN", 0x4882790, 0x3f96938, 20},
+    {"_PASS_RECEPTION_REACTION_CPU", 0x4882738, 0x3f96928, 20},
+    {"_PASS_RECEPTION_PUCK_CONTROL_EFFECT_HUMAN", 0x4882840, 0x3f96958, 50},
+    {"_PASS_RECEPTION_PUCK_CONTROL_EFFECT_CPU", 0x48827e8, 0x3f96948, 50},
+    {"_PASS_RECEPTION_PUCK_SPEED_EFFECT_HUMAN", 0x48828f0, 0x3f96978, 50},
+    {"_PASS_RECEPTION_PUCK_SPEED_EFFECT_CPU", 0x4882898, 0x3f96968, 50},
+    {"_PASS_RECEPTION_PICKUP_TYPE_EFFECT_HUMAN", 0x48829a0, 0x3f96998, 50},
+    {"_PASS_RECEPTION_PICKUP_TYPE_EFFECT_CPU", 0x4882948, 0x3f96988, 50},
+    {"_PASS_RECEPTION_BOUNCE_SPIN_EFFECT_HUMAN", 0x4882a50, 0x3f969b8, 70},
+    {"_PASS_RECEPTION_BOUNCE_SPIN_EFFECT_CPU", 0x48829f8, 0x3f969a8, 70},
+    {"GoalieReactionLevel", 0x4881978, 0x3f966d8, 50},
+    {"GoalieReactionLevelCPU", 0x48819d0, 0x3f966e8, 50},
+    {"_GOALIE_CROSS_CREASE_REACTION_HUMAN", 0x4882fd0, 0x3f96ab8, 50},
+    {"_GOALIE_CROSS_CREASE_REACTION_CPU", 0x4882f78, 0x3f96aa8, 50},
+    {"_GOALIE_DEFLECTION_REACTION_HUMAN", 0x4883080, 0x3f96ad8, 50},
+    {"_GOALIE_DEFLECTION_REACTION_CPU", 0x4883028, 0x3f96ac8, 50},
+    {"GoalieScreenEffectLevel", 0x4881558, 0x3f96618, 60},
+    {"GoalieScreenEffectLevelCPU", 0x48815b0, 0x3f96628, 60},
+    {"_GOALIE_SCREEN_PERSISTENCE_HUMAN", 0x4883130, 0x3f96af8, 60},
+    {"_GOALIE_SCREEN_PERSISTENCE_CPU", 0x48830d8, 0x3f96ae8, 60},
+    {"GoaliePassFrequencyLevel", 0x48813f8, 0x3f965d8, 83},
+    {"GoalieCoverPuckFrequencyLevel", 0x4881450, 0x3f965e8, 33},
+};
+std::span<const Slider> sliders;
+std::string_view build;
+static_assert(std::size(Original) <= std::size(Update));
+
+using Values = std::array<int, std::size(Update)>;
 // Arena loading repopulates the working column from the preset. Keep both
 // in sync from setup through teardown, even if the working storage moves.
 struct Target {
     int* preset;
     int* current;
 };
-using Targets = std::array<Target, std::size(Sliders)>;
+using Targets = std::array<Target, std::size(Update)>;
 
 std::atomic<u64> base{};
 std::mutex mutex;
@@ -115,8 +178,8 @@ bool Read(u64 address, T& value) {
 }
 
 bool Resolve(Targets& targets) {
-    for (size_t i = 0; i < targets.size(); ++i) {
-        const auto& slider = Sliders[i];
+    for (size_t i = 0; i < sliders.size(); ++i) {
+        const auto& slider = sliders[i];
         u64 object{}, name{}, preset{}, data{};
         int type{};
         const std::string expected = std::string("gTweakByGameStyle") + slider.key;
@@ -151,7 +214,7 @@ void Restore() {
     }
     Targets targets{};
     if (Resolve(targets)) {
-        for (size_t i = 0; i < targets.size(); ++i) {
+        for (size_t i = 0; i < sliders.size(); ++i) {
             std::atomic_ref(*targets[i].preset).store(originals[i]);
             std::atomic_ref(*targets[i].current).store(originals[i]);
         }
@@ -165,30 +228,33 @@ void Restore() {
 
 bool Decode(const Json& settings, Values& values) {
     if (!settings.is_object() || settings.at("schema") != 1 || settings.at("game") != "nhl17" ||
-        settings.at("title") != "CUSA04326" || settings.at("version") != "1.08" ||
+        settings.at("title") != "CUSA04326" || settings.at("version") != std::string(build) ||
         !settings.at("generation").is_number_unsigned() || settings.at("generation") == 0) {
         return false;
     }
     const auto& fields = settings.at("values");
-    if (!fields.is_object() || fields.size() != values.size()) {
+    if (!fields.is_object() || fields.size() != sliders.size()) {
         return false;
     }
-    for (size_t i = 0; i < values.size(); ++i) {
-        const auto& n = fields.at(Sliders[i].key);
-        const int max = std::string_view(Sliders[i].key) == "_HUSTLE_EFFECT" ? 1 : 100;
+    for (size_t i = 0; i < sliders.size(); ++i) {
+        const auto& n = fields.at(sliders[i].key);
+        const int max = std::string_view(sliders[i].key) == "_HUSTLE_EFFECT" ? 1 : 100;
         if (!n.is_number_unsigned() || n > max) {
             return false;
         }
         values[i] = n.get<int>();
     }
-    return fields.at("_PASS_SPEED_MIN") <= fields.at("PassSpeedLevel");
+    return build == "1.00" || fields.at("_PASS_SPEED_MIN") <= fields.at("PassSpeedLevel");
 }
 
 } // namespace
 
 void Start(u64 address, std::string_view title, std::string_view version) {
 #ifdef _WIN32
-    if (title == "CUSA04326" && version == "01.08") {
+    if (title == "CUSA04326" && (version == "01.08" || version == "01.00")) {
+        const bool update = version == "01.08";
+        sliders = update ? std::span<const Slider>(Update) : std::span<const Slider>(Original);
+        build = update ? "1.08" : "1.00";
         base.store(address);
     }
 #endif
@@ -252,34 +318,34 @@ std::string Receive(const void* connection, std::string_view message) {
             return {};
         }
         if (!owner) {
-            for (size_t i = 0; i < targets.size(); ++i) {
+            for (size_t i = 0; i < sliders.size(); ++i) {
                 originals[i] = std::atomic_ref(*targets[i].preset).load();
-                if (originals[i] != Sliders[i].stock ||
+                if (originals[i] != sliders[i].stock ||
                     std::atomic_ref(*targets[i].current).load() != originals[i]) {
-                    LOG_ERROR(NpHandler, "Unexpected initial Competitive preset for {}", Sliders[i].key);
+                    LOG_ERROR(NpHandler, "Unexpected initial Competitive preset for {}", sliders[i].key);
                     return {};
                 }
             }
             owner = connection;
             match = id;
             selected = values;
-            for (size_t i = 0; i < targets.size(); ++i) {
+            for (size_t i = 0; i < sliders.size(); ++i) {
                 std::atomic_ref(*targets[i].preset).store(values[i]);
                 std::atomic_ref(*targets[i].current).store(values[i]);
             }
         }
         Json result = {{"nonce", nonce}, {"match", id}, {"generation", settings.at("generation")}};
         auto& actual = result["values"];
-        for (size_t i = 0; i < targets.size(); ++i) {
+        for (size_t i = 0; i < sliders.size(); ++i) {
             const int v = std::atomic_ref(*targets[i].current).load();
             if (v != values[i] || std::atomic_ref(*targets[i].preset).load() != v) {
                 Restore();
                 return {};
             }
-            actual[Sliders[i].key] = v;
+            actual[sliders[i].key] = v;
         }
         LOG_WARNING(NpHandler, "Online sliders applied: generation {}, {} fields, cached {}",
-                    settings.at("generation").get<u64>(), targets.size(), cached);
+                    settings.at("generation").get<u64>(), sliders.size(), cached);
         return result.dump();
     } catch (const Json::exception&) {
         return {};

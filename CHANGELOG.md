@@ -4,6 +4,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- Use a separate online settings publication for CUSA04326 01.00. Check all 55 supported values and restore the original preset after each match.
+
 - Apply server settings only for online matches on NHL 17 01.08 for Windows. Confirm the same values before setup, keep them through arena loading and restore the preset on exit. New matches pick up updates without restarting.
 
 - Club logos now show in the TV-style banners of EASHL club matches: the intro, the player banners and the end of the game.

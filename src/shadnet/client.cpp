@@ -690,6 +690,9 @@ void ShadNetClient::DispatchPacket(PacketType type, u16 cmd_raw, u64 pkt_id,
         case CommandType::GetToken:
             HandleGetTokenReply(payload);
             break;
+        case CommandType::CrossCreaseTuner:
+            // Registration and readback use notifications. No score request is pending.
+            break;
         case CommandType::GetServerFeatures:
             HandleServerFeaturesReply(payload);
             break;
@@ -764,7 +767,7 @@ void ShadNetClient::HandleLoginReply(const std::vector<u8>& payload) {
 #ifdef _WIN32
                 const auto& game = Common::ElfInfo::Instance();
                 if (!m_ca_file.empty() && game.GameSerial() == "CUSA04326" &&
-                    game.AppVer() == "01.08") {
+                    (game.AppVer() == "01.08" || game.AppVer() == "01.00")) {
                     SubmitRequest(CommandType::CrossCreaseTuner, {'1'});
                 }
 #endif
