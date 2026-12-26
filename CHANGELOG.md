@@ -4,6 +4,13 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- The game window no longer freezes at the start while the saved graphics pipelines are prepared, which can take long on
+  the first start after a driver update. Windows called it "not responding" and could close it, and the game never
+  started (probable cause of reports #146, #154 to #160, #163 to #165 and #171 to #174). The log says how long it takes.
+- The game reserves 2.6 GB less memory (RAM plus page file) at the start. When memory runs out, a message says what to do
+  and the log shows how much was left; before, the game just crashed (reports #131 to #133, #141, #144).
+- A PC whose processor has no AVX2 gets a clear message instead of a game that ends without a word.
+
 ## 0.4.24 — Press F1 to talk in voice chat
 
 - F1 turns your microphone on and off in the game, so you can talk in voice chat without a launcher option. A message at the

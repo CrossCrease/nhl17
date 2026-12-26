@@ -77,6 +77,7 @@ public:
     ~PipelineCache();
 
     void WarmUp();
+    void WarmUpInBackground();
     void Sync();
 
     bool LoadComputePipeline(Serialization::Archive& ar);

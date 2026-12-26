@@ -16,6 +16,7 @@
 #include "common/logging/log.h"
 #include "common/scope_exit.h"
 #include "common/singleton.h"
+#include "core/emulator_settings.h"
 #include "core/libraries/kernel/kernel.h"
 #include "core/libraries/kernel/memory.h"
 #include "core/libraries/kernel/orbis_error.h"
@@ -29,6 +30,11 @@ namespace Libraries::Kernel {
 
 static s32 g_sdk_version = -1;
 static bool g_alias_dmem = false;
+
+u64 InitialTotalMemory() {
+    return EmulatorSettings.IsNeo() || EmulatorSettings.IsDevKit() ? ORBIS_KERNEL_TOTAL_MEM_DEV_PRO
+                                                                   : ORBIS_KERNEL_TOTAL_MEM;
+}
 
 u64 PS4_SYSV_ABI sceKernelGetDirectMemorySize() {
     LOG_TRACE(Kernel_Vmm, "called");
