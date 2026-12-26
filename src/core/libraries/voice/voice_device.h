@@ -17,8 +17,11 @@ enum class ChatMode {
     On,     ///< Hear and speak.
 };
 
-/// CROSSCREASE_VOICE_CHAT: off, listen (default) or on.
+/// CROSSCREASE_VOICE_CHAT: off, listen (default) or on. The microphone key changes it in the game.
 ChatMode GetChatMode();
+
+/// Turns the player's own microphone on or off until the game closes. Returns the message to show.
+const char* ToggleMicrophone();
 
 /// The player's microphone. Never waits for the device.
 class Microphone {

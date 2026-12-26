@@ -32,6 +32,8 @@ void ToggleSimpleFps();
 void SetSimpleFps(bool enabled);
 void ToggleQuitWindow();
 void ShowVolume();
+/// Shows a short text for 3 seconds. The text must stay valid (a string literal).
+void ShowMessage(const char* text);
 
 void TextCentered(const std::string& text);
 

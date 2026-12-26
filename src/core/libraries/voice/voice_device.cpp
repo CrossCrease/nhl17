@@ -1,11 +1,13 @@
 // SPDX-FileCopyrightText: Copyright 2026 CrossCrease
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <atomic>
 #include <cstdlib>
 #include <string>
 #include <string_view>
 #include <SDL3/SDL_audio.h>
 #include <SDL3/SDL_error.h>
+#include <SDL3/SDL_init.h>
 #include <SDL3/SDL_stdinc.h>
 
 #include "common/logging/log.h"
@@ -56,15 +58,50 @@ SDL_AudioStream* OpenStream(const std::string& name, bool recording) {
     return stream;
 }
 
-} // namespace
-
-ChatMode GetChatMode() {
-    static const ChatMode mode = [] {
+std::atomic<ChatMode>& Mode() {
+    static std::atomic<ChatMode> mode = [] {
         const char* value = std::getenv("CROSSCREASE_VOICE_CHAT");
         const std::string_view text = value ? value : "";
         return text == "on" ? ChatMode::On : text == "off" ? ChatMode::Off : ChatMode::Listen;
     }();
     return mode;
+}
+
+bool HasMicrophone() {
+    if (EmulatorSettings.GetSDLMicDevice() == "None") {
+        return false;
+    }
+    if (!SDL_WasInit(SDL_INIT_AUDIO)) {
+        return true; // Not known yet.
+    }
+    int count = 0;
+    SDL_free(SDL_GetAudioRecordingDevices(&count));
+    return count > 0;
+}
+
+} // namespace
+
+ChatMode GetChatMode() {
+    return Mode().load();
+}
+
+const char* ToggleMicrophone() {
+    switch (GetChatMode()) {
+    case ChatMode::On:
+        Mode() = ChatMode::Listen;
+        LOG_INFO(Lib_Voice, "The player turned the microphone off");
+        return "Microphone off";
+    case ChatMode::Listen:
+        if (!HasMicrophone()) {
+            LOG_WARNING(Lib_Voice, "The player has no microphone to turn on");
+            return "No microphone found";
+        }
+        Mode() = ChatMode::On;
+        LOG_INFO(Lib_Voice, "The player turned the microphone on");
+        return "Microphone on";
+    default:
+        return "Voice chat is turned off";
+    }
 }
 
 std::unique_ptr<Microphone> Microphone::Open() {

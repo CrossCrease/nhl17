@@ -27,6 +27,7 @@
 #include "core/devtools/layer.h"
 #include "core/emulator_settings.h"
 #include "core/emulator_state.h"
+#include "core/libraries/voice/voice_device.h"
 #include "imgui/big_picture/settings_dialog_layer.h"
 #include "input/controller.h"
 #include "input/input_mouse.h"
@@ -185,6 +186,7 @@ std::filesystem::path GetInputConfigFile(const std::string& game_id) {
             {"hotkey_volume_down", "kpminus"},
             {"hotkey_emulator_settings", "f2"},
             {"hotkey_toggle_friends", "f3"},
+            {"hotkey_toggle_microphone", "f1"},
         };
         std::string legacy_capture_binding;
         bool legacy_capture_binding_found = false;
@@ -844,6 +846,11 @@ void ControllerOutput::FinalizeUpdate(u8 gamepad_index) {
             break;
         case HOTKEY_TOGGLE_FRIENDS:
             PushSDLEvent(SDL_EVENT_TOGGLE_FRIENDS);
+            break;
+        case HOTKEY_TOGGLE_MICROPHONE:
+            if (new_button_state) {
+                Overlay::ShowMessage(Libraries::Voice::ToggleMicrophone());
+            }
             break;
         case KEY_TOGGLE:
             // noop
