@@ -4,6 +4,10 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- F1 turns your microphone on and off in the game, so you can talk in voice chat without a launcher option. A message at the
+  top shows whether it is on. It is off at every start. The key can be changed in the input settings
+  (`hotkey_toggle_microphone`).
+
 ## 0.4.23 — Hear other players in voice chat, menu window fixes and correct penalty lengths
 
 - The game no longer contacts EA's own servers at start-up or when a match link fails. Four addresses lead to the player's
