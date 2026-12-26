@@ -31,8 +31,8 @@ $ErrorActionPreference = 'Stop'
 # The runtime is built for processors with AVX2 and ends without a word on others (NHL 20 reports #105,
 # #106, #115 to #117: illegal instruction).
 $processor = Add-Type -Name Processor -Namespace CrossCrease -PassThru -MemberDefinition '[DllImport("kernel32.dll")] public static extern bool IsProcessorFeaturePresent(uint feature);'
-# Windows before build 19041 may not know this question, so only newer ones are asked.
-if ([Environment]::OSVersion.Version.Build -ge 19041 -and -not $processor::IsProcessorFeaturePresent(40)) {
+# A Windows too old to know the question answers no to SSSE3 (36) as well. Same check: tools\start\CrossCreaseNhl17.cs.
+if ($processor::IsProcessorFeaturePresent(36) -and -not $processor::IsProcessorFeaturePresent(40)) {
     $text = "NHL 17 cannot run on this PC: its processor does not have AVX2.`n`nMost Intel processors since 2013 (Core 4th generation) and AMD processors since 2015 have it. Pentium and Celeron models often do not."
     [void](New-Object -ComObject WScript.Shell).Popup($text, 0, 'CrossCrease NHL 17', 0x10010)
     exit 1

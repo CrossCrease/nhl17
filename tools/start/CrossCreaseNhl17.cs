@@ -170,6 +170,15 @@ namespace CrossCrease.Nhl17
             catch { return null; }
         }
 
+        [DllImport("kernel32.dll")] static extern bool IsProcessorFeaturePresent(uint feature);
+
+        // The runtime is built for AVX2 and ends without a word on other processors. A Windows (or Wine)
+        // too old to know the question answers no to SSSE3 (36) as well: then the game is just started.
+        static bool ProcessorLacksAvx2()
+        {
+            return IsProcessorFeaturePresent(36) && !IsProcessorFeaturePresent(40);
+        }
+
         // ----- Play ---------------------------------------------------------------------------
 
         static int Play(string[] args)
@@ -189,6 +198,8 @@ namespace CrossCrease.Nhl17
                 log = new StreamWriter(Path.Combine(session, "launch.log"), false, Utf8) { AutoFlush = true };
                 string wine = WineVersion();
                 Log("CrossCrease NHL 17 start program; " + Environment.OSVersion + (wine != null ? "; Wine " + wine : "") + "; .NET " + Environment.Version);
+                if (ProcessorLacksAvx2())
+                    throw new Failure("NHL 17 cannot run on this PC: its processor does not have AVX2.\n\nMost Intel processors since 2013 (Core 4th generation) and AMD processors since 2015 have it.");
                 return PlaySession(options, game, dataPath, userPath, artifacts, session);
             }
             catch (Exception error)
