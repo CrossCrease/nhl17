@@ -4,9 +4,12 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+## 0.4.24 — Press F1 to talk in voice chat
+
 - F1 turns your microphone on and off in the game, so you can talk in voice chat without a launcher option. A message at the
   top shows whether it is on. It is off at every start. The key can be changed in the input settings
   (`hotkey_toggle_microphone`).
+- The function keys (for example F10 for the frame rate) also work while the friends panel is open.
 
 ## 0.4.23 — Hear other players in voice chat, menu window fixes and correct penalty lengths
 
