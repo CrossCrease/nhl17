@@ -4,6 +4,7 @@
 #include "layer.h"
 
 #include <atomic>
+#include <cmath>
 
 #include <SDL3/SDL_events.h>
 #include <imgui.h>
@@ -518,9 +519,10 @@ void L::Draw() {
 
     if (const char* text = message.load(); text && GetTime() - message_start_time < 3.0) {
         const auto* viewport = GetMainViewport();
-        SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x - 10,
+        // In the middle: the friends panel and the frame rate are on the right.
+        SetNextWindowPos(ImVec2(viewport->WorkPos.x + std::floor(viewport->WorkSize.x * 0.5f),
                                 viewport->WorkPos.y + 10),
-                         ImGuiCond_Always, ImVec2(1.0f, 0.0f));
+                         ImGuiCond_Always, ImVec2(0.5f, 0.0f));
         if (Begin("Message Window", nullptr,
                   ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoDecoration |
                       ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoSavedSettings |

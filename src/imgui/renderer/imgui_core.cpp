@@ -210,6 +210,11 @@ bool ProcessEvent(SDL_Event* event) {
             // virtual controller state.
             return false;
         }
+        // The function keys are the runtime's hotkeys. They work while a window has the keyboard.
+        if (event->type == SDL_EVENT_KEY_DOWN && event->key.key >= SDLK_F1 &&
+            event->key.key <= SDLK_F12) {
+            return false;
+        }
         const auto& io = GetIO();
         return io.WantCaptureKeyboard && io.Ctx->NavWindow != nullptr &&
                io.Ctx->NavWindow->ID != dock_id;
