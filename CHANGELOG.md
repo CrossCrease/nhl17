@@ -4,6 +4,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+## 0.4.25 — Fix for the game closing at start, and less memory needed
+
 - The game window no longer freezes at the start while the saved graphics pipelines are prepared, which can take long on
   the first start after a driver update. Windows called it "not responding" and could close it, and the game never
   started (probable cause of reports #146, #154 to #160, #163 to #165 and #171 to #174). The log says how long it takes.
