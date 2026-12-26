@@ -56,19 +56,17 @@ Most players never build this project. They use the [CrossCrease launcher](https
 
 ### Online settings preview
 
-The Windows starter checks for updates before starting CUSA04326 01.08
-with a separate `-UPDATE` folder. A server can publish a download only or
-select **Apply at next launch**. For the latter, launch Play with the updated
-starter on both PCs after publication. The 56 values replace only the
-Competitive preset for that session, including offline use of that preset.
-Game files and other presets stay unchanged.
+For NHL 17 CUSA04326 01.08 on Windows, use the updated runtime and starter
+with a compatible CrossCrease server. The game receives settings during
+online checks. When a tuned match is created each player must confirm
+the same publication and all 56 Competitive values before setup.
+If confirmation fails, verify that everyone has updated. No manual
+download or restart is needed between matches.
 
-The starter checks for new downloads every 30 seconds and stores them
-separately per server. Relaunch the game to use a newer snapshot.
-If the server does not confirm the settings, Play uses stock values.
-Use only for coordinated tests. Matchmaking cannot yet detect different
-CrossCrease settings across clients. Ranked Online Versus was tested on
-loopback with two muted clients. Other modes and Wine remain unverified.
+New publications wait until the next match. Leaving restores the
+original preset. The other three styles and game files stay unchanged.
+Tested with two muted clients in Ranked Online Versus on loopback.
+Other modes and Wine remain unverified.
 
 ### Game modes
 

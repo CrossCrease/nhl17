@@ -4,8 +4,7 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
-- The Windows starter automatically downloads published CrossCrease settings for NHL 17 CUSA04326 01.08.
-- Apply server-selected Competitive sliders on launch and keep them stable until exit. Tested in two-player Ranked Online Versus.
+- Apply server settings only for online matches on NHL 17 01.08 for Windows. Confirm the same values before setup, keep them through arena loading and restore the preset on exit. New matches pick up updates without restarting.
 
 - Club logos now show in the TV-style banners of EASHL club matches: the intro, the player banners and the end of the game.
   Before, there was a block of coloured noise or nothing at all. The game draws these logos on the graphics card and saves them

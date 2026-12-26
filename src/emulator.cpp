@@ -17,6 +17,7 @@
 #include "common/string_util.h"
 #include "common/thread.h"
 #include "core/crosscrease_live.h"
+#include "core/crosscrease_tuner.h"
 #include "core/emulator_settings.h"
 #include "core/ipc/ipc.h"
 #ifdef ENABLE_DISCORD_RPC
@@ -693,6 +694,7 @@ void Emulator::Run(std::filesystem::path file, std::vector<std::string> args,
         std::quick_exit(0);
     }
     CrossCreaseLive::Start(linker->GetModule(0)->GetBaseAddress());
+    CrossCreaseTuner::Start(linker->GetModule(0)->GetBaseAddress(), id, app_version);
 
 #ifdef ENABLE_DISCORD_RPC
     // Discord RPC

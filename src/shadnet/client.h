@@ -85,6 +85,7 @@ enum class CommandType : u16 {
     LookupOnlineId = 41,
     GetAuthorizationCode = 42,
     // CrossCrease extensions (CrossCrease servers only).
+    CrossCreaseTuner = 53,
     CrossCreaseLive = 51, // live rink report: JSON body, reply {"live": bool}
     CrossCreaseFriends = 52, // friends panel: JSON request, reply {"status": int, "value": {...}}
     // Matchmaking
@@ -126,6 +127,7 @@ enum class CommandType : u16 {
 };
 
 enum class NotificationType : u16 {
+    CrossCreaseTuner = 53,
     FriendQuery = 5,
     FriendNew = 6,
     FriendLost = 7,

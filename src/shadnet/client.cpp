@@ -13,6 +13,7 @@
 #include "common/logging/log.h"
 #include "common/scm_rev.h"
 #include "common/thread.h"
+#include "core/crosscrease_tuner.h"
 #include "shadnet.pb.h"
 #include "shadnet/tls.h"
 
@@ -275,6 +276,7 @@ void ShadNetClient::ReaderThread() {
             m_state = ShadNetState::FailureOther;
         m_sem_authenticated.release();
     }
+    CrossCreaseTuner::Disconnect(this);
     m_connected = false;
     m_authenticated = false;
     LOG_INFO(ShadNet, "ReaderThread exiting");
@@ -758,6 +760,14 @@ void ShadNetClient::HandleLoginReply(const std::vector<u8>& payload) {
                     m_friends = res.friends;
                 }
                 m_authenticated = true;
+                // Sign-in can finish before the game module has loaded.
+#ifdef _WIN32
+                const auto& game = Common::ElfInfo::Instance();
+                if (!m_ca_file.empty() && game.GameSerial() == "CUSA04326" &&
+                    game.AppVer() == "01.08") {
+                    SubmitRequest(CommandType::CrossCreaseTuner, {'1'});
+                }
+#endif
                 LOG_INFO(ShadNet, "Logged in npid='{}' userId={} friends={}", m_npid, m_user_id,
                          m_friends.size());
 
@@ -880,6 +890,15 @@ void ShadNetClient::HandleNotification(u16 cmd_raw, const std::vector<u8>& paylo
     }
 
     switch (static_cast<NotificationType>(cmd_raw)) {
+    case NotificationType::CrossCreaseTuner: {
+        if (m_authenticated && !m_ca_file.empty()) {
+            const auto response = CrossCreaseTuner::Receive(this, blob);
+            if (!response.empty()) {
+                SubmitRequest(CommandType::CrossCreaseTuner, {response.begin(), response.end()});
+            }
+        }
+        break;
+    }
     case NotificationType::FriendQuery: {
         shadnet::NotifyFriendQuery pb;
         if (!pb.ParseFromString(blob)) {
