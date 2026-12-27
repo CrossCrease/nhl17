@@ -4,6 +4,11 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- One-on-one online games (Online Versus, Online Shootout, HUT) can connect directly to the other player when that is
+  faster than the CrossCrease relay. The runtime measures both ways while the game loads and goes back to the relay if the
+  direct connection stops. Both players need this version; otherwise the game stays on the relay. With a direct connection,
+  the two players' programs learn each other's IP address.
+
 ## 0.4.25 — Fix for the game closing at start, and less memory needed
 
 - The game window no longer freezes at the start while the saved graphics pipelines are prepared, which can take long on

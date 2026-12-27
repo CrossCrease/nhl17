@@ -5,12 +5,14 @@
 
 #include <algorithm>
 #include <atomic>
+#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <imgui.h>
 #include <condition_variable>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <thread>
 
 #include "common/singleton.h"
@@ -22,6 +24,7 @@
 
 #include "common/logging/log.h"
 #include "core/libraries/np/np_handler/np_handler.h"
+#include "core/net/direct_path.h"
 #include "input/input_handler.h"
 #include "input/input_mouse.h"
 
@@ -149,7 +152,85 @@ std::string DiscordActivity(bool names) {
     return reply.status == 200 ? reply.body.dump() : std::string{};
 }
 
+template <size_t N>
+static bool ReadHex(const Json& value, std::array<u8, N>& out) {
+    if (!value.is_string() || value.get_ref<const std::string&>().size() != 2 * N) {
+        return false;
+    }
+    const auto& text = value.get_ref<const std::string&>();
+    for (size_t i = 0; i < N; ++i) {
+        const char* end = text.data() + 2 * i + 2;
+        if (std::from_chars(end - 2, end, out[i], 16).ptr != end) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// The server's answers for the direct path. Anything unexpected means: stay on the relay.
+static Core::Net::Direct::Server DirectServer() {
+    using namespace Core::Net;
+    using namespace std::chrono_literals;
+    Direct::Server server;
+    server.start = []() -> std::optional<Direct::Offer> {
+        const auto reply = Post({{"op", "direct_start"}}, 5s);
+        const Json& b = reply.body;
+        Direct::Offer offer;
+        const auto number = [&](const char* name, u64 most) -> std::optional<u64> {
+            const auto it = b.find(name);
+            if (it == b.end() || !it->is_number_unsigned() || it->get<u64>() > most) {
+                return std::nullopt;
+            }
+            return it->get<u64>();
+        };
+        const auto slot = number("slot", 1);
+        const auto samples = number("samples", 100);
+        if (reply.status != 200 || !slot || !samples ||
+            !ReadHex(b.value("id", Json{}), offer.id) ||
+            !ReadHex(b.value("key", Json{}), offer.key)) {
+            return std::nullopt;
+        }
+        offer.slot = static_cast<u8>(*slot);
+        offer.probe = {}; // the server learns the endpoints from its relays
+        offer.samples = static_cast<size_t>(*samples);
+        return offer;
+    };
+    server.peer = []() -> std::optional<Direct::Endpoint> {
+        const auto reply = Post({{"op", "direct_peer"}}, 5s);
+        if (reply.status != 200) {
+            return std::nullopt;
+        }
+        const auto ip = reply.body.find("ip");
+        const auto port = reply.body.find("port");
+        if (ip == reply.body.end() || port == reply.body.end()) {
+            return Direct::Endpoint{}; // the other player is not ready yet
+        }
+        if (!ip->is_number_unsigned() || !port->is_number_unsigned() || ip->get<u64>() == 0 ||
+            ip->get<u64>() > 0xffffffff || port->get<u64>() < 1024 || port->get<u64>() > 65535) {
+            return std::nullopt;
+        }
+        return Direct::Endpoint{ip->get<u32>(), port->get<u16>()};
+    };
+    server.report = [](const std::vector<int>& direct, const std::vector<int>& relay) {
+        for (int i = 0; i < 6; ++i) {
+            const auto reply = Post({{"op", "direct_report"}, {"samples", direct}, {"relay", relay}}, 5s);
+            if (reply.status != 200) {
+                return false;
+            }
+            if (const auto route = reply.body.find("route"); route != reply.body.end()) {
+                return *route == "direct";
+            }
+        }
+        return false;
+    };
+    server.lost = [] { Post({{"op", "direct_lost"}}, 5s); };
+    server.log = [](const std::string& line) { LOG_INFO(Lib_Net, "{}", line); };
+    return server;
+}
+
 void Start() {
+    // Lives as long as the program: the game's sockets use it.
+    Core::Net::Direct::g_path = new Core::Net::Direct::Path(DirectServer());
     CrossCrease::FriendsPanel::Host host;
     host.game = "nhl17";
     host.modes = {{"versus", "Ranked Quick Match"}};
