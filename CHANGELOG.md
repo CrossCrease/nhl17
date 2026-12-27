@@ -4,6 +4,9 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- The game opens in borderless full screen instead of a small window. Choose **Windowed** under **Display mode** in the launcher (`-Display windowed`) for a 1280x720 window. **F11** still
+  switches while you play.
+
 ## 0.4.25 — Fix for the game closing at start, and less memory needed
 
 - The game window no longer freezes at the start while the saved graphics pipelines are prepared, which can take long on

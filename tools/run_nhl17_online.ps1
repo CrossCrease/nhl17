@@ -22,6 +22,8 @@ param(
     [ValidateSet('off', 'listen', 'on')][string]$VoiceChat,
     [switch]$RecoverLateFlips,
     [switch]$TimingLog,
+    # A window by default, for development; the start program players use defaults to borderless full screen.
+    [ValidateSet('borderless', 'windowed')][string]$Display = 'windowed',
     [ValidateSet(60, 120)][int]$FrameRate = 60,
     # Developer testing: a second player on the same PC (needs its own runtime folder).
     [switch]$AllowMultipleInstances
@@ -115,7 +117,7 @@ try {
     $process = & (Join-Path $scriptDirectory 'run_nhl17.ps1') -Game $Game -RuntimeDirectory $runtimePath -DataDirectory $dataPath `
         -Label 'online' -NetworkHostOverridesJson $hostOverrides -PatchFile $patchPath -BaseOnly:$BaseOnly `
         -Scaling $Scaling -RecoverLateFlips:$RecoverLateFlips -TimingLog:$TimingLog @presentArgs `
-        -Resolution $Resolution -FrameRate $FrameRate -AllowMultipleInstances:$AllowMultipleInstances
+        -Resolution $Resolution -FrameRate $FrameRate -Display $Display -AllowMultipleInstances:$AllowMultipleInstances
     Remove-Item Env:\SHADPS4_SHADNET_PASSWORD -ErrorAction SilentlyContinue
     $Password = ''
     $gameProcess = Get-Process -Id $process.ProcessId -ErrorAction SilentlyContinue

@@ -3,7 +3,7 @@
 //
 //   crosscrease-nhl17 play -Game <eboot.bin> -DataDirectory <folder> [-ServerAddress <host>] [-OnlineId <id>] [-BaseOnly]
 //                          [-Resolution 720p|900p|1080p|1440p] [-FrameRate 60|120] [-Scaling default|off|fsr|sharp] [-Presentation paced|ready] [-RecoverLateFlips] [-TimingLog]
-//                          [-VoiceChat off|listen|on]
+//                          [-VoiceChat off|listen|on] [-Display borderless|windowed]
 //   crosscrease-nhl17 rename -OnlineId <id> -NewOnlineId <id> [-ServerAddress <host>]
 //
 // "play" does what tools\run_nhl17_online.ps1 (with run_nhl17.ps1) does for a player's data folder, and
@@ -67,7 +67,7 @@ namespace CrossCrease.Nhl17
             if (command == "play") return Play(args);
             const string usage = "Usage:\n  crosscrease-nhl17 play -Game <eboot.bin> -DataDirectory <folder> [-ServerAddress <host>] [-OnlineId <id>] [-BaseOnly]\n" +
                 "                         [-Resolution 720p|900p|1080p|1440p] [-FrameRate 60|120] [-Scaling default|off|fsr|sharp] [-Presentation paced|ready] [-RecoverLateFlips] [-TimingLog]\n" +
-                "                         [-VoiceChat off|listen|on]\n" +
+                "                         [-VoiceChat off|listen|on] [-Display borderless|windowed]\n" +
                 "  crosscrease-nhl17 rename -OnlineId <id> -NewOnlineId <id> [-ServerAddress <host>]";
             Console.Error.WriteLine(usage);
             return 2;
@@ -221,6 +221,8 @@ namespace CrossCrease.Nhl17
             // Graphics options, as in run_nhl17.ps1: 900p is the game's own render resolution.
             string resolution = (Option(options, "Resolution") ?? "900p").ToLowerInvariant();
             if (Array.IndexOf(new[] { "720p", "900p", "1080p", "1440p" }, resolution) < 0) throw new Failure("Invalid resolution: " + resolution + " (use 720p, 900p, 1080p or 1440p).");
+            string display = (Option(options, "Display") ?? "borderless").ToLowerInvariant();
+            if (display != "borderless" && display != "windowed") throw new Failure("Invalid display mode: " + display + " (use borderless or windowed).");
             string frameRateText = Option(options, "FrameRate") ?? "60";
             if (frameRateText != "60" && frameRateText != "120") throw new Failure("Invalid frame rate: " + frameRateText + " (use 60 or 120).");
             string scaling = (Option(options, "Scaling") ?? "default").ToLowerInvariant();
@@ -252,7 +254,7 @@ namespace CrossCrease.Nhl17
             string gamePath = Path.GetFullPath(game);
             if (!File.Exists(gamePath) && !Directory.Exists(gamePath)) throw new Failure("The game was not found: " + gamePath);
             Log((baseOnly ? "Base game" : "Game") + "; server " + server +
-                "; resolution " + resolution + "; frame rate " + frameRate + "; scaling " + scaling +
+                "; display " + display + "; resolution " + resolution + "; frame rate " + frameRate + "; scaling " + scaling +
                 "; presentation " + (presentation == "" ? "default" : presentation) + "; recover late flips " + recoverLateFlips + "; timing log " + timingLog);
 
             foreach (var running in Process.GetProcessesByName("shadPS4"))
@@ -328,6 +330,8 @@ namespace CrossCrease.Nhl17
                 Section(config, "GPU")["readback_linear_images_enabled"] = true;
                 var gpu = Section(config, "GPU");
                 gpu["vblank_frequency"] = frameRate;
+                gpu["full_screen"] = display == "borderless";
+                gpu["full_screen_mode"] = display == "borderless" ? "Fullscreen (Borderless)" : "Windowed";
                 if (scaling != "default")
                 {
                     gpu["fsr_enabled"] = scaling != "off";
@@ -372,8 +376,10 @@ namespace CrossCrease.Nhl17
                     environment["CROSSCREASE_DESYNC_SESSION"] = diagnosticId;
                 }
                 catch (Exception) { Log("F8 diagnostics unavailable."); }
-                environment["SDL_WINDOW_ACTIVATE_WHEN_SHOWN"] = "0";
-                environment["SDL_WINDOW_ACTIVATE_WHEN_RAISED"] = "0";
+                // A full-screen game comes to the front, or it would open behind the taskbar and not hear the
+                // controller. A window leaves the program the player is using alone.
+                foreach (var name in new[] { "SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "SDL_WINDOW_ACTIVATE_WHEN_RAISED" })
+                    environment[name] = display == "windowed" ? "0" : "1";
                 environment["SHADPS4_ENABLE_IPC"] = "false";
                 environment["SHADPS4_PAD_PIPE"] = "true";
                 environment["SHADPS4_BUFFER_READBACK_KIB"] = "128";
@@ -401,7 +407,7 @@ namespace CrossCrease.Nhl17
                         Pump(process.StandardError.BaseStream, Path.Combine(artifacts, "online.stderr.log"))
                     };
                     File.WriteAllText(Path.Combine(artifacts, "online.pid"), process.Id.ToString(CultureInfo.InvariantCulture) + "\r\n");
-                    WriteRunInfo(Path.Combine(artifacts, "online.run.json"), process.Id, started, exe, config, patchFile, resolution);
+                    WriteRunInfo(Path.Combine(artifacts, "online.run.json"), process.Id, started, exe, config, patchFile, resolution, display);
                     Log("Game process " + process.Id + " started; waiting for it to close.");
                     process.WaitForExit();
                     foreach (var pump in pumps) pump.Join(5000);
@@ -539,7 +545,7 @@ namespace CrossCrease.Nhl17
         }
 
         static void WriteRunInfo(string path, int processId, DateTime started, string exe,
-            Dictionary<string, object> config, string patchFile, string resolution)
+            Dictionary<string, object> config, string patchFile, string resolution, string display)
         {
             string hash;
             using (var sha = SHA256.Create())
@@ -564,6 +570,7 @@ namespace CrossCrease.Nhl17
                 info[pair[0]] = gpu.TryGetValue(pair[1], out value) ? value : null;
             }
             info["Resolution"] = resolution;
+            info["Display"] = display;
             info["PatchEnabled"] = !string.IsNullOrEmpty(patchFile);
             info["StartProgram"] = "crosscrease-nhl17.exe";
             info["Wine"] = WineVersion();
