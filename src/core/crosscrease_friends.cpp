@@ -224,7 +224,8 @@ static Core::Net::Direct::Server DirectServer() {
         return false;
     };
     server.lost = [] { Post({{"op", "direct_lost"}}, 5s); };
-    server.log = [](const std::string& line) { LOG_INFO(Lib_Net, "{}", line); };
+    // A warning, so that it is in the log with the default filter: one or two lines per match.
+    server.log = [](const std::string& line) { LOG_WARNING(Lib_Net, "{}", line); };
     return server;
 }
 
