@@ -31,6 +31,9 @@ Semaphore::~Semaphore() = default;
 
 void Semaphore::Refresh() {
     const auto [result, counter] = instance.GetDevice().getSemaphoreCounterValue(*semaphore);
+    if (result == vk::Result::eErrorDeviceLost) {
+        instance.LogDeviceLost("reading the GPU timeline");
+    }
     ASSERT_MSG(result == vk::Result::eSuccess, "Failed to get master semaphore value: {}",
                vk::to_string(result));
     AdvanceGpuTick(counter);
@@ -63,8 +66,14 @@ void Semaphore::Wait(u64 tick) {
         .pValues = &tick,
     };
 
-    while (instance.GetDevice().waitSemaphores(&wait_info, WAIT_TIMEOUT) != vk::Result::eSuccess) {
+    vk::Result result;
+    do {
+        result = instance.GetDevice().waitSemaphores(&wait_info, WAIT_TIMEOUT);
+    } while (result == vk::Result::eTimeout);
+    if (result == vk::Result::eErrorDeviceLost) {
+        instance.LogDeviceLost("waiting for the GPU timeline");
     }
+    ASSERT_MSG(result == vk::Result::eSuccess, "GPU timeline wait failed: {}", vk::to_string(result));
     AdvanceGpuTick(tick);
 }
 

@@ -32,6 +32,7 @@ struct Frame {
     vk::Image image;
     vk::ImageView image_view;
     vk::Fence present_done;
+    vk::Semaphore image_acquired;
     vk::Semaphore ready_semaphore;
     u64 ready_tick;
     bool is_hdr{false};
@@ -148,7 +149,7 @@ private:
     vk::UniqueCommandPool command_pool;
     std::vector<Frame> present_frames;
     std::queue<Frame*> free_queue;
-    Frame* last_submit_frame;
+    Frame* last_submit_frame{};
     u64 last_present_id = 0;
     std::mutex free_mutex;
     std::condition_variable free_cv;

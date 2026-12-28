@@ -4,6 +4,19 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- Fixed invalid Vulkan shader inputs on draws without a fragment shader and passed the window
+  instance when creating the Windows surface. Updated the shader inspection tool for newer caches.
+- Guarded frame reuse before the first frame and when resizing or switching display modes.
+- Ordered repeated texture uploads so a second layout change waits for the first.
+- Each graphics submission now waits for its own sparse memory mappings to finish.
+- Removed a false Vulkan startup error on PCs with no optional layers installed.
+- Corrected Vulkan texture bindings for empty slots, mip arrays and cached shaders. Graphics
+  pipelines are rebuilt on first use after the update. The reported device resets remain under investigation.
+- Failed GPU submissions and waits now report the error instead of waiting indefinitely for work
+  that cannot finish. A lost device still requires a restart.
+- Let Windows handle recoverable access violations on host threads. Crash files now include the
+  game version and load address when available, even if the player sends no log.
+
 - The game opens in borderless full screen instead of a small window. Choose **Windowed** under **Display mode** in the launcher (`-Display windowed`) for a 1280x720 window. **F11** still
   switches while you play.
 
