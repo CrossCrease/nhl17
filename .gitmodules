@@ -169,3 +169,6 @@
 [submodule "externals/friends-panel"]
 	path = externals/friends-panel
 	url = https://github.com/CrossCrease/CrossCreaseNet.git
+[submodule "externals/opus"]
+	path = externals/opus
+	url = https://github.com/xiph/opus

@@ -3,6 +3,9 @@
 
 #include "layer.h"
 
+#include <atomic>
+#include <cmath>
+
 #include <SDL3/SDL_events.h>
 #include <imgui.h>
 
@@ -36,6 +39,8 @@ static bool show_quit_window = false;
 
 static bool show_volume = false;
 static float volume_start_time;
+static std::atomic<const char*> message = nullptr;
+static std::atomic<double> message_start_time;
 
 static float fps_scale = 1.0f;
 static int dump_frame_count = 1;
@@ -512,6 +517,22 @@ void L::Draw() {
         }
     }
 
+    if (const char* text = message.load(); text && GetTime() - message_start_time < 3.0) {
+        const auto* viewport = GetMainViewport();
+        // In the middle: the friends panel and the frame rate are on the right.
+        SetNextWindowPos(ImVec2(viewport->WorkPos.x + std::floor(viewport->WorkSize.x * 0.5f),
+                                viewport->WorkPos.y + 10),
+                         ImGuiCond_Always, ImVec2(0.5f, 0.0f));
+        if (Begin("Message Window", nullptr,
+                  ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoDecoration |
+                      ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoSavedSettings |
+                      ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_AlwaysAutoResize |
+                      ImGuiWindowFlags_NoDocking)) {
+            TextUnformatted(text);
+        }
+        End();
+    }
+
     PopID();
 }
 
@@ -543,6 +564,11 @@ void ToggleQuitWindow() {
 void ShowVolume() {
     volume_start_time = ImGui::GetTime();
     show_volume = true;
+}
+
+void ShowMessage(const char* text) {
+    message_start_time = ImGui::GetTime();
+    message = text;
 }
 
 } // namespace Overlay

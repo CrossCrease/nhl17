@@ -106,6 +106,35 @@ s32 Module::Start(u64 args, const void* argp, void* param) {
     return reinterpret_cast<EntryFunc>(addr)(args, argp, param);
 }
 
+s32 Module::Stop(u64 args, const void* argp, void* param) {
+    LOG_INFO(Core_Linker, "Module stopped : {}", name);
+    if (dynamic_info.fini_virtual_addr == 0) {
+        return 0;
+    }
+    const VAddr addr = dynamic_info.fini_virtual_addr + GetBaseAddress();
+    return reinterpret_cast<EntryFunc>(addr)(args, argp, param);
+}
+
+void Module::RestoreWritableSegments() {
+    const auto elf_pheader = elf.GetProgramHeader();
+    for (const auto& phdr : elf_pheader) {
+        if (phdr.p_type != PT_LOAD || (phdr.p_flags & PF_WRITE) == 0 || phdr.p_memsz == 0) {
+            continue;
+        }
+        const VAddr segment_vaddr = base_virtual_addr + phdr.p_vaddr;
+        std::memset(std::bit_cast<void*>(segment_vaddr), 0, phdr.p_memsz);
+        elf.LoadSegment(segment_vaddr, phdr.p_offset, phdr.p_filesz);
+
+        // The file's data is not relocated: have the linker relocate this segment again.
+        const u32 num_relocs = dynamic_info.relocation_table_size / sizeof(elf_relocation);
+        ForEachRelocation([&](elf_relocation* rel, u32 i, bool is_jmp_rel) {
+            if (rel->rel_offset >= phdr.p_vaddr && rel->rel_offset < phdr.p_vaddr + phdr.p_memsz) {
+                ClearRelaBit((is_jmp_rel ? num_relocs : 0) + i);
+            }
+        });
+    }
+}
+
 void Module::LoadModuleToMemory(u32& max_tls_index) {
     static constexpr size_t BlockAlign = 0x1000;
     static constexpr u64 TrampolineSize = 8_MB;

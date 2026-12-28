@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2025 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <algorithm>
 #include <span>
 
 #include "common/alignment.h"
@@ -182,6 +183,14 @@ void Runtime::InlineData(VideoCore::Buffer* dst, u64 offset, u32 value) {
 bool Runtime::Transit(VideoCore::Image* image, vk::ImageLayout dst_layout,
                       vk::PipelineStageFlags2 dst_stage, vk::AccessFlags2 dst_access,
                       std::optional<VideoCore::SubresourceRange> subres_range) {
+    // Two transitions of the same subresource need separate dependency commands. In
+    // particular, a new upload can arrive while a transition to shader read is pending.
+    const auto& backing = *image->backing;
+    if ((backing.state.layout != dst_layout || !backing.subresource_states.empty()) &&
+        std::ranges::find(image_barriers, image->GetImage(), &vk::ImageMemoryBarrier2::image) !=
+            image_barriers.end()) {
+        FlushBarriers();
+    }
     const size_t prev_num_barriers = static_cast<size_t>(image_barriers.size());
     image->GetBarriers(image_barriers, dst_layout, dst_access, dst_stage, subres_range);
     return image_barriers.size() != prev_num_barriers;

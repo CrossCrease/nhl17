@@ -3,6 +3,7 @@
 //
 //   crosscrease-nhl17 play -Game <eboot.bin> -DataDirectory <folder> [-ServerAddress <host>] [-OnlineId <id>] [-BaseOnly]
 //                          [-Resolution 720p|900p|1080p|1440p] [-FrameRate 60|120] [-Scaling default|off|fsr|sharp] [-Presentation paced|ready] [-RecoverLateFlips] [-TimingLog]
+//                          [-VoiceChat off|listen|on] [-Display borderless|windowed]
 //   crosscrease-nhl17 rename -OnlineId <id> -NewOnlineId <id> [-ServerAddress <host>]
 //
 // "play" does what tools\run_nhl17_online.ps1 (with run_nhl17.ps1) does for a player's data folder, and
@@ -66,6 +67,7 @@ namespace CrossCrease.Nhl17
             if (command == "play") return Play(args);
             const string usage = "Usage:\n  crosscrease-nhl17 play -Game <eboot.bin> -DataDirectory <folder> [-ServerAddress <host>] [-OnlineId <id>] [-BaseOnly]\n" +
                 "                         [-Resolution 720p|900p|1080p|1440p] [-FrameRate 60|120] [-Scaling default|off|fsr|sharp] [-Presentation paced|ready] [-RecoverLateFlips] [-TimingLog]\n" +
+                "                         [-VoiceChat off|listen|on] [-Display borderless|windowed]\n" +
                 "  crosscrease-nhl17 rename -OnlineId <id> -NewOnlineId <id> [-ServerAddress <host>]";
             Console.Error.WriteLine(usage);
             return 2;
@@ -168,6 +170,15 @@ namespace CrossCrease.Nhl17
             catch { return null; }
         }
 
+        [DllImport("kernel32.dll")] static extern bool IsProcessorFeaturePresent(uint feature);
+
+        // The runtime is built for AVX2 and ends without a word on other processors. A Windows (or Wine)
+        // too old to know the question answers no to SSSE3 (36) as well: then the game is just started.
+        static bool ProcessorLacksAvx2()
+        {
+            return IsProcessorFeaturePresent(36) && !IsProcessorFeaturePresent(40);
+        }
+
         // ----- Play ---------------------------------------------------------------------------
 
         static int Play(string[] args)
@@ -187,6 +198,8 @@ namespace CrossCrease.Nhl17
                 log = new StreamWriter(Path.Combine(session, "launch.log"), false, Utf8) { AutoFlush = true };
                 string wine = WineVersion();
                 Log("CrossCrease NHL 17 start program; " + Environment.OSVersion + (wine != null ? "; Wine " + wine : "") + "; .NET " + Environment.Version);
+                if (ProcessorLacksAvx2())
+                    throw new Failure("NHL 17 cannot run on this PC: its processor does not have AVX2.\n\nMost Intel processors since 2013 (Core 4th generation) and AMD processors since 2015 have it.");
                 return PlaySession(options, game, dataPath, userPath, artifacts, session);
             }
             catch (Exception error)
@@ -209,12 +222,16 @@ namespace CrossCrease.Nhl17
             // Graphics options, as in run_nhl17.ps1: 900p is the game's own render resolution.
             string resolution = (Option(options, "Resolution") ?? "900p").ToLowerInvariant();
             if (Array.IndexOf(new[] { "720p", "900p", "1080p", "1440p" }, resolution) < 0) throw new Failure("Invalid resolution: " + resolution + " (use 720p, 900p, 1080p or 1440p).");
+            string display = (Option(options, "Display") ?? "borderless").ToLowerInvariant();
+            if (display != "borderless" && display != "windowed") throw new Failure("Invalid display mode: " + display + " (use borderless or windowed).");
             string frameRateText = Option(options, "FrameRate") ?? "60";
             if (frameRateText != "60" && frameRateText != "120") throw new Failure("Invalid frame rate: " + frameRateText + " (use 60 or 120).");
             string scaling = (Option(options, "Scaling") ?? "default").ToLowerInvariant();
             if (Array.IndexOf(new[] { "default", "off", "fsr", "sharp" }, scaling) < 0) throw new Failure("Invalid scaling mode.");
             string presentation = (Option(options, "Presentation") ?? "").ToLowerInvariant();
             if (presentation != "" && presentation != "ready" && presentation != "paced") throw new Failure("Invalid presentation mode.");
+            string voiceChat = (Option(options, "VoiceChat") ?? "").ToLowerInvariant();
+            if (voiceChat != "" && voiceChat != "off" && voiceChat != "listen" && voiceChat != "on") throw new Failure("Invalid voice chat mode.");
             bool recoverLateFlips = options.ContainsKey("RecoverLateFlips") && frameRateText == "120";
             bool timingLog = options.ContainsKey("TimingLog");
             int frameRate = int.Parse(frameRateText, CultureInfo.InvariantCulture);
@@ -241,7 +258,7 @@ namespace CrossCrease.Nhl17
             string gamePath = Path.GetFullPath(game);
             if (!File.Exists(gamePath) && !Directory.Exists(gamePath)) throw new Failure("The game was not found: " + gamePath);
             Log((baseOnly ? "Base game" : "Game") + "; server " + server +
-                "; resolution " + resolution + "; frame rate " + frameRate + "; scaling " + scaling +
+                "; display " + display + "; resolution " + resolution + "; frame rate " + frameRate + "; scaling " + scaling +
                 "; presentation " + (presentation == "" ? "default" : presentation) + "; recover late flips " + recoverLateFlips + "; timing log " + timingLog);
 
             foreach (var running in Process.GetProcessesByName("shadPS4"))
@@ -258,6 +275,10 @@ namespace CrossCrease.Nhl17
             overrides["_pack"] = Text(connection, "pack");
             overrides["_server"] = server;
             overrides[Text(connection, "redirector_hostname")] = server;
+            // EA's own servers, which the game still calls at start-up and when a match link fails: they lead to this
+            // PC, where nothing answers, so nothing reaches EA.
+            foreach (var name in new[] { "rl.data.ea.com", "pin-river.data.ea.com", "gosca.ea.com", "demangler.ea.com" })
+                overrides[name] = "127.0.0.1";
             WriteJson(hostOverrides, overrides);
 
             // Missing defaults are seeded first so there is a profile to back up.
@@ -313,6 +334,8 @@ namespace CrossCrease.Nhl17
                 Section(config, "GPU")["readback_linear_images_enabled"] = true;
                 var gpu = Section(config, "GPU");
                 gpu["vblank_frequency"] = frameRate;
+                gpu["full_screen"] = display == "borderless";
+                gpu["full_screen_mode"] = display == "borderless" ? "Fullscreen (Borderless)" : "Windowed";
                 if (scaling != "default")
                 {
                     gpu["fsr_enabled"] = scaling != "off";
@@ -357,8 +380,10 @@ namespace CrossCrease.Nhl17
                     environment["CROSSCREASE_DESYNC_SESSION"] = diagnosticId;
                 }
                 catch (Exception) { Log("F8 diagnostics unavailable."); }
-                environment["SDL_WINDOW_ACTIVATE_WHEN_SHOWN"] = "0";
-                environment["SDL_WINDOW_ACTIVATE_WHEN_RAISED"] = "0";
+                // A full-screen game comes to the front, or it would open behind the taskbar and not hear the
+                // controller. A window leaves the program the player is using alone.
+                foreach (var name in new[] { "SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "SDL_WINDOW_ACTIVATE_WHEN_RAISED" })
+                    environment[name] = display == "windowed" ? "0" : "1";
                 environment["SHADPS4_ENABLE_IPC"] = "false";
                 environment["SHADPS4_PAD_PIPE"] = "true";
                 environment["SHADPS4_BUFFER_READBACK_KIB"] = "128";
@@ -368,6 +393,7 @@ namespace CrossCrease.Nhl17
                 foreach (var name in new[] { "SHADPS4_LOG_FRAME_STATS", "SHADPS4_PROFILE_SCOPES", "SHADPS4_NET_CAPTURE_DIR", "CROSSCREASE_SETTING_PASSWORD" })
                     environment.Remove(name);
                 if (presentation != "") environment["SHADPS4_PRESENT_TIMING"] = presentation;
+                if (voiceChat != "") environment["CROSSCREASE_VOICE_CHAT"] = voiceChat;
                 if (recoverLateFlips) environment["SHADPS4_RECOVER_LATE_FLIPS"] = "1";
                 if (timingLog)
                 {
@@ -385,7 +411,7 @@ namespace CrossCrease.Nhl17
                         Pump(process.StandardError.BaseStream, Path.Combine(artifacts, "online.stderr.log"))
                     };
                     File.WriteAllText(Path.Combine(artifacts, "online.pid"), process.Id.ToString(CultureInfo.InvariantCulture) + "\r\n");
-                    WriteRunInfo(Path.Combine(artifacts, "online.run.json"), process.Id, started, exe, config, patchFile, resolution, computerPlays);
+                    WriteRunInfo(Path.Combine(artifacts, "online.run.json"), process.Id, started, exe, config, patchFile, resolution, display, computerPlays);
                     Log("Game process " + process.Id + " started; waiting for it to close.");
                     process.WaitForExit();
                     foreach (var pump in pumps) pump.Join(5000);
@@ -529,7 +555,7 @@ namespace CrossCrease.Nhl17
         }
 
         static void WriteRunInfo(string path, int processId, DateTime started, string exe,
-            Dictionary<string, object> config, string patchFile, string resolution, bool computerPlays)
+            Dictionary<string, object> config, string patchFile, string resolution, string display, bool computerPlays)
         {
             string hash;
             using (var sha = SHA256.Create())
@@ -555,6 +581,7 @@ namespace CrossCrease.Nhl17
                 info[pair[0]] = gpu.TryGetValue(pair[1], out value) ? value : null;
             }
             info["Resolution"] = resolution;
+            info["Display"] = display;
             info["PatchEnabled"] = !string.IsNullOrEmpty(patchFile);
             info["StartProgram"] = "crosscrease-nhl17.exe";
             info["Wine"] = WineVersion();

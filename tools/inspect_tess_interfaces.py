@@ -73,7 +73,8 @@ pairs = {}
 for path in args.cache.glob("g_*.key"):
     data = path.read_bytes()
     version, kind, *stages = struct.unpack_from("<II6Q", data)
-    if version != 3 or kind != 0:
+    # All three schemas start with the same six stage hashes.
+    if version not in (3, 4, 5) or kind != 0:
         raise ValueError(f"Unsupported pipeline schema: {path}")
     if stages[1]:
         tcs = modules[stages[1]]

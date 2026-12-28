@@ -20,13 +20,26 @@ param(
     [ValidateSet('720p', '900p', '1080p', '1440p')][string]$Resolution = '900p',
     [ValidateSet('default', 'off', 'fsr', 'sharp')][string]$Scaling = 'default',
     [ValidateSet('paced', 'ready')][string]$Presentation,
+    [ValidateSet('off', 'listen', 'on')][string]$VoiceChat,
     [switch]$RecoverLateFlips,
     [switch]$TimingLog,
+    # A window by default, for development; the start program players use defaults to borderless full screen.
+    [ValidateSet('borderless', 'windowed')][string]$Display = 'windowed',
     [ValidateSet(60, 120)][int]$FrameRate = 60,
     # Developer testing: a second player on the same PC (needs its own runtime folder).
     [switch]$AllowMultipleInstances
 )
 $ErrorActionPreference = 'Stop'
+
+# The runtime is built for processors with AVX2 and ends without a word on others (NHL 20 reports #105,
+# #106, #115 to #117: illegal instruction).
+$processor = Add-Type -Name Processor -Namespace CrossCrease -PassThru -MemberDefinition '[DllImport("kernel32.dll")] public static extern bool IsProcessorFeaturePresent(uint feature);'
+# A Windows too old to know the question answers no to SSSE3 (36) as well. Same check: tools\start\CrossCreaseNhl17.cs.
+if ($processor::IsProcessorFeaturePresent(36) -and -not $processor::IsProcessorFeaturePresent(40)) {
+    $text = "NHL 17 cannot run on this PC: its processor does not have AVX2.`n`nMost Intel processors since 2013 (Core 4th generation) and AMD processors since 2015 have it. Pentium and Celeron models often do not."
+    [void](New-Object -ComObject WScript.Shell).Popup($text, 0, 'CrossCrease NHL 17', 0x10010)
+    exit 1
+}
 if (-not $Password -and $env:CROSSCREASE_SETTING_PASSWORD) { $Password = $env:CROSSCREASE_SETTING_PASSWORD }
 Remove-Item Env:\CROSSCREASE_SETTING_PASSWORD -ErrorAction SilentlyContinue
 # Windows PowerShell 5.1 can leave $PSScriptRoot empty while parameter defaults are evaluated.
@@ -51,11 +64,15 @@ $userPath = Join-Path $dataPath 'user'
 $session = Join-Path $dataPath ('logs\online-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 New-Item -ItemType Directory -Path $session -Force | Out-Null
 $hostOverrides = Join-Path $session 'host_overrides.json'
-[ordered]@{
+$overrides = [ordered]@{
     _pack = [string]$connection.pack
     _server = $ServerAddress
     $connection.redirector_hostname = $ServerAddress
-} | ConvertTo-Json | Set-Content -LiteralPath $hostOverrides
+}
+# EA's own servers, which the game still calls at start-up and when a match link fails: they lead to this PC,
+# where nothing answers, so nothing reaches EA.
+foreach ($name in 'rl.data.ea.com', 'pin-river.data.ea.com', 'gosca.ea.com', 'demangler.ea.com') { $overrides[$name] = '127.0.0.1' }
+$overrides | ConvertTo-Json | Set-Content -LiteralPath $hostOverrides
 
 # run_nhl17.ps1 seeds missing defaults; do it first so there is a profile to back up.
 $runtimePath = (Resolve-Path -LiteralPath $RuntimeDirectory).Path
@@ -103,10 +120,11 @@ try {
     $env:SHADPS4_SHADNET_PASSWORD = $(if ($Password) { $Password } else { 'local-only' })
     $presentArgs = @{}
     if ($Presentation) { $presentArgs.Presentation = $Presentation }
+    if ($VoiceChat) { $presentArgs.VoiceChat = $VoiceChat }
     $process = & (Join-Path $scriptDirectory 'run_nhl17.ps1') -Game $Game -RuntimeDirectory $runtimePath -DataDirectory $dataPath `
         -Label 'online' -NetworkHostOverridesJson $hostOverrides -PatchFile $patchPath -BaseOnly:$BaseOnly -ComputerPlays:$ComputerPlays `
         -Scaling $Scaling -RecoverLateFlips:$RecoverLateFlips -TimingLog:$TimingLog @presentArgs `
-        -Resolution $Resolution -FrameRate $FrameRate -AllowMultipleInstances:$AllowMultipleInstances
+        -Resolution $Resolution -FrameRate $FrameRate -Display $Display -AllowMultipleInstances:$AllowMultipleInstances
     Remove-Item Env:\SHADPS4_SHADNET_PASSWORD -ErrorAction SilentlyContinue
     $Password = ''
     $gameProcess = Get-Process -Id $process.ProcessId -ErrorAction SilentlyContinue

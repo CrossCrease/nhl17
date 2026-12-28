@@ -55,6 +55,7 @@ struct GraphicsPipelineKey {
         AmdGpu::ProvokingVtxLast provoking_vtx_last : 1;
         u32 depth_clip_enable : 1;
         u32 alpha_to_coverage_enable : 1;
+        u32 discard_fragment : 1;
     };
 
     GraphicsPipelineKey() {

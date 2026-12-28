@@ -37,10 +37,13 @@ public:
     void Draw() override;
 
 private:
+    void ReleaseCapture();
+
     NpProfileDialogState* state{};
     CommonDialog::Status* status{};
     OrbisNpProfileDialogResult* result{};
     bool first_render{false};
+    bool capture_held{false};
     float open_alpha{0.0f};
 };
 

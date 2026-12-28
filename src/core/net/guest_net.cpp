@@ -94,6 +94,10 @@ struct GuestSocket {
     std::atomic<s64> accept_timeout_us{0};  // SO_ACCEPTTIMEO
     std::atomic<bool> connected{false};     // also set while connecting
     std::atomic<bool> listening{false};
+    std::atomic<u16> server_port{0};    // set by connect, host byte order
+    std::atomic<s64> connect_started{}; // Host::Clock ticks
+    std::atomic<bool> sent_data{false};
+    std::atomic<bool> received_data{false};
 
     std::mutex attr_mutex;
     SocketAttributes attributes;
@@ -683,6 +687,16 @@ NetResult SocketListen(s32 id, int backlog) {
     return FromError(e);
 }
 
+static u16 PortOf(const sockaddr* addr, socklen_t len) {
+    if (addr->sa_family == AF_INET && len >= static_cast<socklen_t>(sizeof(sockaddr_in))) {
+        return ntohs(reinterpret_cast<const sockaddr_in*>(addr)->sin_port);
+    }
+    if (addr->sa_family == AF_INET6 && len >= static_cast<socklen_t>(sizeof(sockaddr_in6))) {
+        return ntohs(reinterpret_cast<const sockaddr_in6*>(addr)->sin6_port);
+    }
+    return 0;
+}
+
 NetResult SocketConnect(s32 id, const sockaddr* addr, socklen_t len) {
     const auto s = g_objects.Get<GuestSocket>(id);
     if (!s) {
@@ -693,6 +707,10 @@ NetResult SocketConnect(s32 id, const sockaddr* addr, socklen_t len) {
     }
     if (s->listening) {
         return NetResult::Fail(Error::OpNotSupp);
+    }
+    if (s->server_port == 0 && addr != nullptr) {
+        s->connect_started = Host::Clock::now().time_since_epoch().count();
+        s->server_port = PortOf(addr, len);
     }
     if (s->nonblocking) {
         if (ConsumePendingAbort(*s, Side::Send)) {
@@ -816,6 +834,9 @@ NetResult SocketSendTo(s32 id, const void* buf, size_t len, int host_flags, bool
     return SendAll(*s, len, !dontwait && !s->nonblocking, s->type == SOCK_STREAM, [&](size_t sent) {
         const size_t chunk = std::min(len - sent, MaxStreamSendChunk);
         const auto io = Host::SendTo(s->native, bytes + sent, chunk, host_flags, addr, addr_len);
+        if (io.error == Error::Ok && io.value > 0) {
+            s->sent_data = true;
+        }
         return NetResult{io.value, io.error};
     });
 }
@@ -843,6 +864,9 @@ NetResult SocketRecvFrom(s32 id, void* buf, size_t len, int host_flags, bool don
             if (s->type == SOCK_DGRAM && io.error == Error::Ok && !(host_flags & MSG_PEEK) &&
                 CrossCrease::Desync::armed.load()) {
                 CrossCrease::Desync::Datagram('r', bytes + got, io.value);
+            }
+            if (io.error == Error::Ok && io.value > 0) {
+                s->received_data = true;
             }
             return NetResult{io.value, io.error};
         });
@@ -936,6 +960,19 @@ NetResult SocketGetInfo(s32 id, SocketInfo* info) {
         info->pending_error = Host::PendingSocketError(s->native);
     }
     return NetResult::Ok();
+}
+
+std::optional<UnansweredConnection> SocketUnanswered(s32 id) {
+    const auto s = g_objects.Get<GuestSocket>(id);
+    if (!s || s->type != SOCK_STREAM || s->IsP2P() || s->server_port == 0 || s->received_data) {
+        return std::nullopt;
+    }
+    const Host::Clock::time_point started{Host::Clock::duration{s->connect_started}};
+    return UnansweredConnection{
+        .port = s->server_port,
+        .sent = s->sent_data,
+        .age = std::chrono::duration_cast<std::chrono::milliseconds>(Host::Clock::now() - started),
+    };
 }
 
 NetResult SocketGetAttributes(s32 id, SocketAttributes* out) {

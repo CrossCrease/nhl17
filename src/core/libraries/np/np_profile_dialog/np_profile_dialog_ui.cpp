@@ -8,6 +8,7 @@
 
 #include <imgui.h>
 #include <imgui/imgui_std.h>
+#include "imgui/renderer/imgui_core.h"
 #include "np_profile_dialog_ui.h"
 
 using namespace ImGui;
@@ -117,10 +118,11 @@ NpProfileDialogUi::~NpProfileDialogUi() {
 
 NpProfileDialogUi::NpProfileDialogUi(NpProfileDialogUi&& other) noexcept
     : Layer(other), state(other.state), status(other.status), result(other.result),
-      open_alpha(other.open_alpha) {
+      capture_held(other.capture_held), open_alpha(other.open_alpha) {
     other.state = nullptr;
     other.status = nullptr;
     other.result = nullptr;
+    other.capture_held = false;
     other.open_alpha = 0.0f;
 }
 
@@ -129,6 +131,7 @@ NpProfileDialogUi& NpProfileDialogUi::operator=(NpProfileDialogUi other) {
     swap(state, other.state);
     swap(status, other.status);
     swap(result, other.result);
+    swap(capture_held, other.capture_held);
     swap(open_alpha, other.open_alpha);
     if (status && *status == Status::RUNNING) {
         first_render = true;
@@ -138,7 +141,15 @@ NpProfileDialogUi& NpProfileDialogUi::operator=(NpProfileDialogUi other) {
     return *this;
 }
 
+void NpProfileDialogUi::ReleaseCapture() {
+    if (capture_held) {
+        ImGui::Core::ReleaseGamepadInputCapture();
+        capture_held = false;
+    }
+}
+
 void NpProfileDialogUi::Finish(Result user_action) {
+    ReleaseCapture();
     if (result) {
         result->result = 0; // ORBIS_OK
         result->userAction = user_action;
@@ -155,6 +166,13 @@ void NpProfileDialogUi::Finish(Result user_action) {
 void NpProfileDialogUi::Draw() {
     if (status == nullptr || *status != Status::RUNNING) {
         return;
+    }
+
+    // The game keeps running its own screen behind this window. Without the capture every press also
+    // moved and opened things there, and Circle left the game's screen instead of closing this one.
+    if (!capture_held) {
+        ImGui::Core::AcquireGamepadInputCapture();
+        capture_held = true;
     }
 
     const auto& io = GetIO();
@@ -258,14 +276,19 @@ void NpProfileDialogUi::Draw() {
         PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
         SetCursorPos({CARD_WIDTH - CLOSE_BUTTON_SIZE.x - 16.0f,
                       footer_y_local + (FOOTER_HEIGHT - CLOSE_BUTTON_SIZE.y) * 0.5f});
+        bool close = IsKeyPressed(ImGuiKey_GamepadFaceRight, false) ||
+                     IsKeyPressed(ImGuiKey_Escape, false);
         if (Button("Close##btn", CLOSE_BUTTON_SIZE)) {
-            Finish(Result::USER_CANCELED);
+            close = true;
         }
         PopStyleVar();
         PopStyleColor();
 
         if (first_render) {
             SetItemCurrentNavFocus();
+        }
+        if (close) {
+            Finish(Result::USER_CANCELED);
         }
     }
     End();

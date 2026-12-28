@@ -6,6 +6,34 @@ SPDX-License-Identifier: GPL-2.0-or-later
 
 # CrossCrease NHL 17
 
+### Private Online Team Play (base 1.00 development branch)
+
+Sign in to CrossCreaseNet and open **Online Team Play → Play With Friends
+→ Invite to Game**. Select friends and send, or use **F3** from team
+selection. Friends need a linked account, the same base game and a
+compatible runtime. Allow a few seconds for the list to refresh. Choose
+sides, lock positions and have both captains select Ready.
+
+Private invites are unranked even when the game shows Ranked. The separate
+F3 2v2 challenge still uses Quick Match. Keep the compatibility XML with
+the runtime when updating.
+
+### EASHL career counts (development branch)
+
+With a compatible server on 1.00 or 1.08, open Player Progression or Club
+Progression for career totals. Select a row to inspect it. Back returns to
+the list and Back again returns to the hub. XP rules have not been recovered.
+Locked icons do not represent earned rewards. The runtime reads the original
+game files and applies the menu changes in memory.
+
+### EASHL Drop-In dressing room chat (development branch)
+
+In **Play Drop-In → Group Matchmaking**, press **V** (default Square binding)
+or **Square**. Type directly on the keyboard. Use **Backspace** to edit,
+**Enter** to send or **Escape** to discard. The on-screen keys still work
+with a controller. If you switch to those keys, click the text field to
+resume typing. The updated NHL 17 game server shows your own sent lines too.
+
 ### CrossCreaseNet team challenges (development branch)
 
 On base game 1.00, open **F3**, hover over a friend and choose **VS**.
@@ -40,6 +68,29 @@ For a controlled test, use matching rosters, the base game and 60 fps on both PC
 CrossCrease NHL 17 is the runtime that lets you play **NHL 17 (PlayStation 4)** on Windows as part of [CrossCrease](https://github.com/CrossCrease). It is a fork of the [shadPS4](https://github.com/shadps4-emu/shadPS4) emulator with compatibility, performance and online work for NHL 17, plus the scripts that start the game the supported way.
 
 This is **not** an official shadPS4 release. Please report problems with this build to CrossCrease, not to the shadPS4 project. The original shadPS4 README is kept in [README.shadPS4.md](README.shadPS4.md).
+
+## Custom Match invites (1.00)
+
+Press F3 and open a friend's **VS** menu, or right-click their name and
+choose **Invite to play**. Select **Custom Match**. Both players need a
+compatible CrossCreaseNet version and server.
+
+- **Host** — Open Online Versus > Custom Matchmaking. Choose Unranked,
+  set the rules, wait for acceptance, then search.
+- **Guest** — On 1.00, pick **Accept & search** in CrossCreaseNet from the
+  main menu or the Online Versus hub. Leave the controls idle while the game
+  opens Online Versus and searches for your host. Your reserved match is
+  unranked and uses the host's rules. If you accepted from another screen,
+  use Ranked Quick Match while the invitation remains active.
+
+Both players still choose their teams. Cancel the in-game search before
+cancelling the invite.
+
+If your opponent quits during play, the server awards a 1-0 forfeit win.
+CrossCrease displays the award over the game's connection dialog. Press X
+to continue. The box score still shows the goals scored on the ice.
+Unranked matches leave the standings unchanged. A dropped connection
+does not award a forfeit win.
 
 ## Playing
 
@@ -123,10 +174,12 @@ The runtime caches shaders and pipelines locally for later launches. The first t
 
 The launcher offers the following options in NHL 17 settings. The command-line equivalents work with the start program and the offline and online PowerShell scripts.
 
+- **Display mode** (`-Display borderless|windowed`) defaults to borderless full screen in the start program. Windowed opens a 1280x720 window (`window_width` and `window_height` in `config.json`). **F11** switches while you play. The PowerShell scripts default to `windowed`, for development; pass `-Display windowed` when testing with the start program.
 - **120 fps** targets full refresh during menus, real-time cutscenes and gameplay. A local NHL 17 1.00 Online Versus test displayed about 120 fps on one client and 60 fps on the other. Display rate does not measure game simulation speed. Heavy scenes can still drop frames.
 - **120 fps + recovery** (`-FrameRate 120 -RecoverLateFlips`) also lets a late gameplay frame finish during the first third of the next refresh interval. Both 120 Hz modes allow this for half-rate menus and cutscenes. Recovery can still produce uneven intervals during loading. This option is experimental. Use standard timing online.
 - **Image filter** (`-Scaling default|off|fsr|sharp`) preserves existing settings by default. At 900p, the game already scales the scene to 1080p. Sharp runs RCAS on that output at 1080p, including the game HUD. Above 1080p it runs FSR 1 upscaling before sharpening. Below 1080p the filter is skipped. Try 1080p render resolution for more real detail if performance allows. Disable sharpening if edges shimmer.
 - **Frame delivery** (`-Presentation paced|ready`) defaults to paced. Low latency (ready) can reduce the time before showing a frame at the cost of uneven spacing. It does not change controller polling, game logic or network timing.
+- **Voice chat** (`-VoiceChat off|listen|on`) defaults to `listen`: you hear other players, and your microphone stays closed. Press **F1** in the game to turn your microphone on, and again to turn it off; it is off again at the next start. With `on`, it is on from the start. The microphone opens while you are connected to other players and closes afterwards; only speech is sent. The game lists the players and can mute each one. The other player needs a CrossCrease runtime with voice chat too. It uses the default microphone and speakers of the computer.
 - **Performance log** (`-TimingLog`) records frame and input diagnostics in `user/log/nhl17_log.txt`. The start program also extracts timing summaries to `logs/online-<time>/timing.log` on exit. Compare the same camera and game situation with one setting changed. The input probe times the next frame after a read. Use the [screen meter](tools/latency/README.md) to check when animation starts. Disable logging after testing.
 
 For a 60 Hz gameplay comparison, run `python tools/summarize_frame_stats.py timing.log --flip-rate 0 --requested-rate 0 --last 60` on each capture. Exclude menus and stoppages. Check late frames and empty slots alongside average FPS. In paced mode, once the GPU finishes early, the presentation thread sleeps until the scheduled time or the next vblank, whichever comes first. The summary counts timer waits per completed flip and waits longer than 500 µs. Mean paced wake lateness measures how far the timer returned past the scheduled time for frames ready early. It excludes GPU-late frames and does not measure display latency. Older logs omit these counters.
@@ -139,7 +192,7 @@ For a 60 Hz gameplay comparison, run `python tools/summarize_frame_stats.py timi
 | `tools/run_nhl17.ps1` | Supported way to start the game (configuration, environment, separate player data folder). Applies `patches/nhl17-compat.xml` together with any `-PatchFile`. |
 | `patches/nhl17-compat.xml` | CrossCrease compatibility patches, applied in memory to the game version each entry names (1.00 or 1.08) (addresses are ELF virtual address + 0x400000, the shadPS4 convention). Currently fixes the main-menu invitation accept that stayed on "Connecting", and the empty Ranked OTP Quick Match tile on the Online Team Play hub (a `chunkzip_text` line that corrects one hub-script line in `boot.big` as the game reads it; the file on disk is not changed), both 1.08 only; and a crash while taking a shot (1.00 and 1.08). The file's comments explain each change. |
 | `patches/nhl17-resolution-720p.xml`, `patches/nhl17-resolution-1080p.xml`, `patches/nhl17-resolution-1440p.xml` | Optional render resolution patches for the base game (1.00) and the update (1.08), applied in memory when `-Resolution 720p`, `1080p` or `1440p` is chosen. The game normally draws at 1600x900 and scales to 1080p; 720p (1280x720) needs about a third less graphics work, for slower graphics cards. The files' comments explain the patched values. |
-| `tools/start/CrossCreaseNhl17.cs`, `tools/build_start_program.ps1` | `crosscrease-nhl17.exe`, what the launcher (0.9.1+) runs: `play` starts the game connected to a CrossCrease server using the runtime package's `online\` files (the base game with `-BaseOnly`; `-Resolution 720p\|900p\|1080p\|1440p` and `-FrameRate 60\|120` for the graphics options; 120 targets up to 120 displayed frames per second) and writes `<data>\logs\online-<time>\launch.log`; `rename` renames an online ID. It needs no PowerShell, so it also runs under Wine/Proton. It does the same as the scripts below; keep them in step. |
+| `tools/start/CrossCreaseNhl17.cs`, `tools/build_start_program.ps1` | `crosscrease-nhl17.exe`, what the launcher (0.9.1+) runs: `play` starts the game connected to a CrossCrease server using the runtime package's `online\` files (the base game with `-BaseOnly`; `-Resolution 720p\|900p\|1080p\|1440p` and `-FrameRate 60\|120` for the graphics options, `-Display borderless\|windowed` for the display mode; 120 targets up to 120 displayed frames per second) and writes `<data>\logs\online-<time>\launch.log`; `rename` renames an online ID. It needs no PowerShell, so it also runs under Wine/Proton. It does the same as the scripts below; keep them in step. |
 | `tools/run_nhl17_online.ps1`, `tools/rename_online_id.ps1` | The same as `crosscrease-nhl17.exe play` / `rename`, as PowerShell scripts: what launchers up to 0.9.0 run, and handy for developer tests. |
 | `tools/run_nhl17_server.ps1` | Developer toggle between offline, CrossCrease and custom servers. See [SERVER-CONNECTION.md](SERVER-CONNECTION.md). |
 | `tools/control_nhl17.ps1`, `tools/capture_nhl17_window.ps1` | Developer automation: press pad buttons and take window screenshots. With a game started by `tools/run_nhl17.ps1` (which sets `SHADPS4_PAD_PIPE=true`), buttons go through the emulator's local pad pipe `\\.\pipe\shadps4-pad-<pid>`, so the game window does not need focus; screenshots work while it is covered but not minimised. |

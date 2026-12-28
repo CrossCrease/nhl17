@@ -1,7 +1,15 @@
 // SPDX-FileCopyrightText: Copyright 2025-2026 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <atomic>
+#include <chrono>
+#include <thread>
+#include <SDL3/SDL_events.h>
+#include <SDL3/SDL_init.h>
+
+#include "common/logging/log.h"
 #include "common/serdes.h"
+#include "common/thread.h"
 #include "core/emulator_settings.h"
 #include "shader_recompiler/frontend/fetch_shader.h"
 #include "shader_recompiler/info.h"
@@ -12,9 +20,9 @@
 
 namespace Serialization {
 /* You should increment versions below once corresponding serialization scheme is changed. */
-static constexpr u32 ShaderBinaryVersion = 11u;
+static constexpr u32 ShaderBinaryVersion = 12u;
 static constexpr u32 ShaderMetaVersion = 6u;
-static constexpr u32 PipelineKeyVersion = 4u;
+static constexpr u32 PipelineKeyVersion = 5u;
 } // namespace Serialization
 
 namespace Vulkan {
@@ -163,9 +171,6 @@ bool PipelineCache::LoadComputePipeline(Serialization::Archive& ar) {
         std::make_unique<ComputePipeline>(instance, scheduler, desc_heap, profile, *pipeline_cache,
                                           compute_key, *infos[0], modules[0], sdata, true);
 
-    infos.fill(nullptr);
-    modules.fill(nullptr);
-
     return true;
 }
 
@@ -191,6 +196,7 @@ void GraphicsPipeline::SerializationSupport::Serialize(Serialization::Archive& a
     sdata.Write(multisampling);
     sdata.Write(tcs);
     sdata.Write(tes);
+    sdata.Write(fragment);
 }
 
 bool GraphicsPipeline::SerializationSupport::Deserialize(Serialization::Archive& ar) {
@@ -202,6 +208,7 @@ bool GraphicsPipeline::SerializationSupport::Deserialize(Serialization::Archive&
     sdata.Read(multisampling);
     sdata.Read(tcs);
     sdata.Read(tes);
+    sdata.Read(fragment);
     return true;
 }
 
@@ -238,10 +245,6 @@ bool PipelineCache::LoadGraphicsPipeline(Serialization::Archive& ar) {
         instance, scheduler, desc_heap, profile, graphics_key, *pipeline_cache, infos,
         runtime_infos, fetch_shader, modules, sdata, true);
 
-    infos.fill(nullptr);
-    modules.fill(nullptr);
-    fetch_shader = nullptr;
-
     return true;
 }
 
@@ -258,6 +261,17 @@ bool PipelineCache::LoadPipelineStage(Serialization::Archive& ar, size_t stage) 
     auto it_pgm = program_cache.find(hash);
     vk::ShaderModule module{};
     if (it_pgm != program_cache.end()) {
+        // The layout is built from the first permutation's user data during preload.
+        // Defer incompatible arrays until the draw supplies its own user data.
+        const auto& info = it_pgm.value()->info;
+        if (info.images.size() != spec.images.size()) {
+            return false;
+        }
+        for (u32 i = 0; i < info.images.size(); ++i) {
+            if (info.images[i].NumBindings(info) != spec.images[i].num_bindings) {
+                return false;
+            }
+        }
         const auto& variants = it_pgm.value()->modules;
         const auto it = std::ranges::find(variants, spec, &Program::Module::spec);
         if (it != variants.end()) {
@@ -295,6 +309,49 @@ bool PipelineCache::LoadPipelineStage(Serialization::Archive& ar, size_t stage) 
     }
 
     return true;
+}
+
+// Set when the player closes the window during the warm-up.
+static std::atomic_bool warm_up_cancelled{};
+
+void PipelineCache::WarmUpInBackground() {
+    if (!SDL_IsMainThread()) {
+        WarmUp();
+        return;
+    }
+    // The saved pipelines are compiled before the game starts, up to minutes on a slow PC or after
+    // a driver update. This thread owns the window: it has to keep taking its events, or Windows
+    // calls the game "not responding" and closes it on the player's next click (reports #146 to
+    // #174).
+    const auto start = std::chrono::steady_clock::now();
+    const auto seconds = [&] {
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    };
+    std::atomic_bool done{};
+    std::thread worker{[&] {
+        Common::SetCurrentThreadName("shadPS4:PipelineWarmUp");
+        WarmUp();
+        done = true;
+    }};
+    double next_note = 5.0;
+    while (!done) {
+        SDL_PumpEvents();
+        if (SDL_HasEvent(SDL_EVENT_QUIT)) {
+            LOG_WARNING(Render, "Window closed while saved pipelines were prepared");
+            warm_up_cancelled = true;
+            worker.join();
+            std::quick_exit(0);
+        }
+        if (seconds() >= next_note) {
+            LOG_WARNING(Render, "Still preparing saved pipelines ({:.0f} s)", seconds());
+            next_note *= 2;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    worker.join();
+    if (seconds() >= 5.0) {
+        LOG_WARNING(Render, "Saved pipelines prepared in {:.1f} s", seconds());
+    }
 }
 
 void PipelineCache::WarmUp() {
@@ -338,6 +395,9 @@ void PipelineCache::WarmUp() {
 
     Storage::DataBase::Instance().ForEachBlob(
         Storage::BlobType::PipelineKey, [&](std::vector<u8>&& data) {
+            if (warm_up_cancelled) {
+                return;
+            }
             ++num_total_pipelines;
 
             Serialization::Archive ar{std::move(data)};
@@ -358,6 +418,11 @@ void PipelineCache::WarmUp() {
             } else {
                 result = LoadGraphicsPipeline(ar);
             }
+
+            // A stale or incomplete pipeline can fail after loading only some stages.
+            infos.fill(nullptr);
+            modules.fill(nullptr);
+            fetch_shader = nullptr;
 
             if (result) {
                 ++num_pipelines;

@@ -6,6 +6,7 @@
 #include <fmt/format.h>
 
 #include "common/assert.h"
+#include "common/error.h"
 #include "common/logging/log.h"
 #include "common/string_literal.h"
 #include "common/types.h"
@@ -50,8 +51,15 @@ void SetObjectName(vk::Device device, const HandleType& handle, const char* form
     SetObjectName(device, handle, debug_name);
 }
 
+inline void CheckMemory(vk::Result r, std::string_view what) {
+    if (r == vk::Result::eErrorOutOfDeviceMemory || r == vk::Result::eErrorOutOfHostMemory) {
+        Common::ReportOutOfMemory(what);
+    }
+}
+
 template <StringLiteral msg = "">
 static void Check(vk::Result r) {
+    CheckMemory(r, msg.value);
     if constexpr (msg.len <= 1) {
         ASSERT_MSG(r == vk::Result::eSuccess, "vk::Result={}", vk::to_string(r));
     } else {
@@ -62,6 +70,7 @@ static void Check(vk::Result r) {
 
 template <StringLiteral msg = "", typename T>
 static T Check(vk::ResultValue<T> r) {
+    CheckMemory(r.result, msg.value);
     if constexpr (msg.len <= 1) {
         ASSERT_MSG(r.result == vk::Result::eSuccess, "vk::Result={}", vk::to_string(r.result));
     } else {

@@ -5,6 +5,7 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 
 namespace Common {
 
@@ -17,5 +18,12 @@ namespace Common {
 // Like GetLastErrorMsg(), but passing an explicit error code.
 // Defined in error.cpp.
 [[nodiscard]] std::string NativeErrorToString(int e);
+
+// How much memory Windows has left, for the log. The commit limit is RAM plus page file: programs
+// (and graphics drivers) are refused memory at that limit, even with RAM and VRAM free.
+[[nodiscard]] std::string DescribeHostMemory();
+
+// Logs the memory left and tells the player, once, that the game cannot go on without more.
+void ReportOutOfMemory(std::string_view what);
 
 } // namespace Common

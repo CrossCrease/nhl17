@@ -105,6 +105,8 @@ class ImeDialogUi final : public ImGui::Layer {
 
     bool first_render = true;
     bool accept_armed = false;
+    enum class PendingClose { None, Accept, Cancel };
+    PendingClose pending_close = PendingClose::None;
     bool native_input_active = false;
     bool pointer_navigation_active = true;
     EditMenuPopup edit_menu_popup = EditMenuPopup::None;

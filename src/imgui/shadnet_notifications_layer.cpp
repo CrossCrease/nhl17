@@ -79,7 +79,7 @@ KindDisplay DisplayOf(Kind kind) {
         return {"Server", {0.95f, 0.70f, 0.25f, 1.0f}};
     case Kind::Info:
     default:
-        return {"shadNet", {0.75f, 0.75f, 0.78f, 1.0f}};
+        return {"CrossCreaseNet", {0.75f, 0.75f, 0.78f, 1.0f}};
     }
 }
 

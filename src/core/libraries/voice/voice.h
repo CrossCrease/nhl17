@@ -44,9 +44,11 @@ struct OrbisVoicePortInfo {
 
 struct OrbisVoicePortParam {
     s32 type;
-    s32 reserved0;
-    u64 reserved1;
-    u64 reserved2;
+    u16 threshold;
+    u16 muted;
+    float volume;
+    u32 bitrate_or_user; ///< The bit rate of an encoded port, the user of a device port.
+    u64 reserved;
 };
 static_assert(sizeof(OrbisVoicePortParam) == 0x18);
 
@@ -69,10 +71,10 @@ struct OrbisVoiceStartParam {
 static_assert(sizeof(OrbisVoiceStartParam) == 0x20);
 
 struct OrbisVoiceResourceInfo {
-    u16 field_0;
-    u16 field_2;
-    u16 field_4;
-    u16 field_6;
+    u16 most_in_voice; ///< Encoded input ports, one for each player who can be heard.
+    u16 most_out_voice;
+    u16 most_in_device;
+    u16 most_out_device;
 };
 static_assert(sizeof(OrbisVoiceResourceInfo) == 8);
 
