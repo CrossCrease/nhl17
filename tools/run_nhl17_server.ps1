@@ -6,7 +6,9 @@ param(
     [switch]$FrameStats,
     [switch]$ProfileScopes,
     [string]$RuntimeDirectory = (Join-Path $PSScriptRoot '..\runtime'),
-    [switch]$AllowMultipleInstances
+    [switch]$AllowMultipleInstances,
+    # Start the base game (1.00) without the update, for tests of the base game online.
+    [switch]$BaseOnly
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -70,11 +72,14 @@ try {
         $user.shadnet_email = ''
         $user.shadnet_enabled = $true
         $hostOverrides = Join-Path $session 'host_overrides.json'
-        [ordered]@{
+        $overrides = [ordered]@{
             _mode = $mode
             _server = $serverAddress
             $target.redirector_hostname = $serverAddress
-        } | ConvertTo-Json | Set-Content -LiteralPath $hostOverrides
+        }
+        # EA's own servers: see run_nhl17_online.ps1
+        foreach ($name in 'rl.data.ea.com', 'pin-river.data.ea.com', 'gosca.ea.com', 'demangler.ea.com') { $overrides[$name] = '127.0.0.1' }
+        $overrides | ConvertTo-Json | Set-Content -LiteralPath $hostOverrides
     }
     if ($mode -ne 'default') {
         $config | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $configPathRuntime
@@ -87,6 +92,7 @@ try {
     if ($LogFilter) { $launcherArgs.LogFilter = $LogFilter }
     if ($FrameStats) { $launcherArgs.FrameStats = $true }
     if ($ProfileScopes) { $launcherArgs.ProfileScopes = $true }
+    if ($BaseOnly) { $launcherArgs.BaseOnly = $true }
     if ($hostOverrides) { $launcherArgs.NetworkHostOverridesJson = $hostOverrides }
     if ($mode -in 'crosscrease','custom') {
         $configuredPatch = [string]$selection.$mode.trust_patch_file

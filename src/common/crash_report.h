@@ -4,8 +4,11 @@
 #pragma once
 
 #include <string_view>
+#include "common/types.h"
 
 namespace Common {
+
+void SetCrashReportGameBase(VAddr base);
 
 // Writes crash.txt next to the log (key=value lines) so a launcher can offer to report the
 // crash on its next start. Only the first call per run writes; later calls do nothing.

@@ -57,11 +57,16 @@ void NpHandler::OnWebApiPushEvent(s32 user_id, const ShadNet::NotifyWebApiPushEv
     if (n.npServiceName == "sessionInvitation") {
         std::string session_id, invitation_id;
         int64_t valid_until = 0;
+        bool dressing_room = false;
+        bool otp = false;
         for (const auto& kv : n.extdData) {
             if (kv.first == "sessionId") {
                 session_id = kv.second;
             } else if (kv.first == "invitationId") {
                 invitation_id = kv.second;
+            } else if (kv.first == "crosscreaseRoom") {
+                otp = kv.second == "otp";
+                dressing_room = otp || kv.second == "dropin";
             } else if (kv.first == "validUntil") {
                 valid_until = std::strtoll(kv.second.c_str(), nullptr, 10);
             }
@@ -72,14 +77,18 @@ void NpHandler::OnWebApiPushEvent(s32 user_id, const ShadNet::NotifyWebApiPushEv
                 auto& v = m_pending_invites[user_id];
                 v.erase(std::remove_if(v.begin(), v.end(),
                                        [&](const PendingInvitation& p) {
-                                           return p.invitation_id == invitation_id;
+                                           return p.invitation_id == invitation_id ||
+                                                  (dressing_room && p.dressing_room &&
+                                                   p.session_id == session_id);
                                        }),
                         v.end());
                 PendingInvitation inv{session_id, invitation_id, n.fromNpid, n.toNpid, valid_until};
                 inv.from_account_id = ev.fromAccountId;
+                inv.dressing_room = dressing_room;
                 v.push_back(std::move(inv));
             }
-            ImGui::InvitationPrompt::Push(user_id, invitation_id, session_id, n.fromNpid);
+            ImGui::InvitationPrompt::Push(user_id, invitation_id, session_id, n.fromNpid,
+                                          dressing_room, otp);
         }
     }
 }

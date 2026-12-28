@@ -105,7 +105,7 @@ int PS4_SYSV_ABI sceAppContentSmallSharedDataFormat();
 int PS4_SYSV_ABI sceAppContentSmallSharedDataGetAvailableSpaceKb();
 int PS4_SYSV_ABI sceAppContentSmallSharedDataMount();
 int PS4_SYSV_ABI sceAppContentSmallSharedDataUnmount();
-int PS4_SYSV_ABI sceAppContentTemporaryDataFormat();
+int PS4_SYSV_ABI sceAppContentTemporaryDataFormat(const OrbisAppContentMountPoint* mountPoint);
 int PS4_SYSV_ABI sceAppContentTemporaryDataGetAvailableSpaceKb(
     const OrbisAppContentMountPoint* mountPoint, u64* availableSpaceKb);
 int PS4_SYSV_ABI sceAppContentTemporaryDataMount(OrbisAppContentMountPoint* mountPoint);

@@ -21,6 +21,10 @@ class SymbolsResolver;
 
 namespace Libraries::Kernel {
 
+// Physical memory before the game's own settings are known; SetupMemoryRegions shrinks it then. It
+// is committed at start, so the ordinary console size is used unless PS4 Pro or devkit mode is on.
+u64 InitialTotalMemory();
+
 enum MemoryTypes : u32 {
     ORBIS_KERNEL_WB_ONION = 0,  // write - back mode (Onion bus)
     ORBIS_KERNEL_WC_GARLIC = 3, // write - combining mode (Garlic bus)

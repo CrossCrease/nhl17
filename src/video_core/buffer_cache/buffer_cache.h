@@ -17,7 +17,6 @@
 #include "video_core/buffer_cache/buffer.h"
 #include "video_core/buffer_cache/fault_manager.h"
 #include "video_core/buffer_cache/range_set.h"
-#include "video_core/renderer_vulkan/vk_semaphore.h"
 #include "video_core/texture_cache/image.h"
 
 namespace AmdGpu {
@@ -30,6 +29,7 @@ class MemoryManager;
 
 namespace Vulkan {
 class GraphicsPipeline;
+class Scheduler;
 struct SubmitInfo;
 class Runtime;
 class StagingBufferPool;
@@ -129,7 +129,7 @@ public:
     void SynchronizeDmaBuffers();
 
     /// Commits pending sparse buffer memory binds. Must be called before every scheduler submit.
-    void SubmitPendingArenaBinds(Vulkan::SubmitInfo& info);
+    void SubmitPendingArenaBinds(Vulkan::SubmitInfo& info, u64 completion_tick);
 
     /// Notes that the GPU commands using the buffers obtained for writing so far are recorded
     /// in the current command buffer. Call after recording each draw, dispatch, fill or copy.
@@ -258,7 +258,11 @@ private:
     u64 arena_chunk_used{};
     std::deque<Buffer> arenas;
     std::vector<ArenaBinds> pending_binds;
-    Vulkan::Semaphore memory_semaphore;
+    struct BindSignal {
+        vk::UniqueSemaphore semaphore;
+        u64 completion_tick;
+    };
+    std::deque<BindSignal> bind_signals;
 
     struct Backing : public Interval {
         vk::DeviceMemory memory;

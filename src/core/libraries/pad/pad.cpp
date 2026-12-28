@@ -365,7 +365,8 @@ int PS4_SYSV_ABI scePadOutputReport() {
     return ORBIS_OK;
 }
 
-int ProcessStates(OrbisPadData* pData, const Input::State* states, s32 num) {
+static int ProcessStates(OrbisPadData* pData, const Input::State* states, s32 num,
+                         bool gamepad_input_intercepted) {
     if (num > 0 && !states[0].connected) {
         pData[0] = {};
         pData[0].orientation = {0.0f, 0.0f, 0.0f, 1.0f};
@@ -373,7 +374,6 @@ int ProcessStates(OrbisPadData* pData, const Input::State* states, s32 num) {
         return 1;
     }
 
-    const bool gamepad_input_intercepted = ImGui::Core::IsGamepadInputCaptured();
     for (int i = 0; i < num; i++) {
         pData[i] = {};
         if (gamepad_input_intercepted) {
@@ -439,9 +439,21 @@ int PS4_SYSV_ABI scePadRead(s32 handle, OrbisPadData* pData, s32 num) {
         return ORBIS_PAD_ERROR_INVALID_HANDLE;
     }
     auto& controller = *it->second;
+    // Checked before the states are read, so a press that closes an overlay in between is masked.
+    const bool captured = ImGui::Core::IsGamepadInputCaptured();
+    if (captured) {
+        controller.intercepted = true;
+    }
+    const bool intercepted = controller.intercepted;
     std::array<Input::State, ORBIS_PAD_MAX_DATA_NUM> states;
     const int ret_num = controller.ReadStates(states.data(), num);
-    return ProcessStates(pData, states.data(), ret_num);
+    // The button that closed the overlay is still down when the overlay lets go of the pad. Mask
+    // the whole read that sees it released too: its older states still contain the press.
+    if (intercepted && !captured && ret_num > 0 &&
+        states[ret_num - 1].buttonsState == OrbisPadButtonDataOffset::None) {
+        controller.intercepted = false;
+    }
+    return ProcessStates(pData, states.data(), ret_num, intercepted);
 }
 
 int PS4_SYSV_ABI scePadReadBlasterForTracker() {

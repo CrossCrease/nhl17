@@ -82,8 +82,7 @@ BufferCache::BufferCache(const Vulkan::Instance& instance_, Vulkan::Scheduler& s
       memory{Core::Memory::Instance()}, texture_cache{texture_cache_},
       memory_tracker{std::make_unique<MemoryTracker>(tracker)},
       stream_buffer{instance, scheduler, MemoryType::Stream, STREAM_BUFFER_SIZE},
-      gds_buffer{instance, 0, GDS_BUFFER_SIZE, MemoryType::Stream, "GDS Buffer"},
-      memory_semaphore{instance} {
+      gds_buffer{instance, 0, GDS_BUFFER_SIZE, MemoryType::Stream, "GDS Buffer"} {
     const vk::BufferCreateInfo probe_ci = {
         .flags =
             vk::BufferCreateFlagBits::eSparseBinding | vk::BufferCreateFlagBits::eSparseResidency,
@@ -937,7 +936,7 @@ bool BufferCache::SynchronizeMemoryFromImage(const Buffer* arena, VAddr device_a
     return true;
 }
 
-void BufferCache::SubmitPendingArenaBinds(Vulkan::SubmitInfo& info) {
+void BufferCache::SubmitPendingArenaBinds(Vulkan::SubmitInfo& info, u64 completion_tick) {
     if (pending_binds.empty()) {
         return;
     }
@@ -954,32 +953,39 @@ void BufferCache::SubmitPendingArenaBinds(Vulkan::SubmitInfo& info) {
         });
     }
 
-    const u64 signal_tick = memory_semaphore.NextTick();
-    const auto signal_sema = memory_semaphore.Handle();
-
-    const vk::TimelineSemaphoreSubmitInfo timeline_si = {
-        .signalSemaphoreValueCount = 1u,
-        .pSignalSemaphoreValues = &signal_tick,
-    };
+    // Sparse binds can complete out of order. Give each outstanding batch its own signal
+    // and only recycle it once the draw submission that waited on it has completed.
+    vk::UniqueSemaphore signal;
+    if (!bind_signals.empty() && scheduler.IsFree(bind_signals.front().completion_tick)) {
+        signal = std::move(bind_signals.front().semaphore);
+        bind_signals.pop_front();
+    } else {
+        auto [result, semaphore] = instance.GetDevice().createSemaphoreUnique({});
+        ASSERT_MSG(result == vk::Result::eSuccess, "Sparse semaphore creation failed: {}",
+                   vk::to_string(result));
+        signal = std::move(semaphore);
+    }
+    bind_signals.push_back({std::move(signal), completion_tick});
+    const auto signal_sema = *bind_signals.back().semaphore;
 
     const vk::BindSparseInfo sparse_info = {
-        .pNext = &timeline_si,
         .bufferBindCount = static_cast<u32>(buffer_binds.size()),
         .pBufferBinds = buffer_binds.data(),
         .signalSemaphoreCount = 1u,
         .pSignalSemaphores = &signal_sema,
     };
 
-    info.AddWait(signal_sema, signal_tick);
     // Usually called during a submission, which already holds the lock; with threaded
     // recording the submission runs this without it.
     std::scoped_lock queue_lock{Vulkan::Scheduler::submit_mutex};
     auto submit_result = instance.GetGraphicsQueue().bindSparse(sparse_info);
     if (submit_result == vk::Result::eErrorDeviceLost) {
-        instance.LogDeviceLost("queue submit");
+        instance.LogDeviceLost("binding sparse buffer memory");
     }
-    ASSERT_MSG(submit_result != vk::Result::eErrorDeviceLost, "Device lost during submit");
+    ASSERT_MSG(submit_result == vk::Result::eSuccess, "Sparse binding failed: {}",
+               vk::to_string(submit_result));
 
+    info.AddWait(signal_sema, 0);
     pending_binds.clear();
 }
 

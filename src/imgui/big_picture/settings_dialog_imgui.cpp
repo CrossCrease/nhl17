@@ -794,7 +794,7 @@ void SettingsWindow::DrawSettingsTable(SettingsCategory category) {
 #endif
             AddSettingCheckbox("Enable Devkit Console Mode", devkitConsoleSetting);
             AddSettingCheckbox("Enable PS4 Neo Mode", neoModeSetting);
-            AddSettingCheckbox("Enable ShadNet", shadnetEnabledSetting);
+            AddSettingCheckbox("Enable CrossCreaseNet", shadnetEnabledSetting);
             AddSettingCheckbox("Set Network Connected to True", connectedNetworkSetting);
             AddSettingCheckbox("Enable Shader Cache", pipelineCacheEnabledSetting);
 

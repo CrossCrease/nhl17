@@ -16,6 +16,115 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
   `$XDG_RUNTIME_DIR/shadps4-pad-<pid>.sock` (owner only), with the same commands as the Windows
   named pipe, so test automation can press buttons without window focus. Windows is unchanged.
 
+- Fixed invalid Vulkan shader inputs on draws without a fragment shader and passed the window
+  instance when creating the Windows surface. Updated the shader inspection tool for newer caches.
+- Guarded frame reuse before the first frame and when resizing or switching display modes.
+- Ordered repeated texture uploads so a second layout change waits for the first.
+- Each graphics submission now waits for its own sparse memory mappings to finish.
+- Removed a false Vulkan startup error on PCs with no optional layers installed.
+- Corrected Vulkan texture bindings for empty slots, mip arrays and cached shaders. Graphics
+  pipelines are rebuilt on first use after the update. The reported device resets remain under investigation.
+- Failed GPU submissions and waits now report the error instead of waiting indefinitely for work
+  that cannot finish. A lost device still requires a restart.
+- Let Windows handle recoverable access violations on host threads. Crash files now include the
+  game version and load address when available, even if the player sends no log.
+
+- The game opens in borderless full screen instead of a small window. Choose **Windowed** under **Display mode** in the launcher (`-Display windowed`) for a 1280x720 window. **F11** still
+  switches while you play.
+
+## 0.4.25 — Fix for the game closing at start, and less memory needed
+
+- The game window no longer freezes at the start while the saved graphics pipelines are prepared, which can take long on
+  the first start after a driver update. Windows called it "not responding" and could close it, and the game never
+  started (probable cause of reports #146, #154 to #160, #163 to #165 and #171 to #174). The log says how long it takes.
+- The game reserves 2.6 GB less memory (RAM plus page file) at the start. When memory runs out, a message says what to do
+  and the log shows how much was left; before, the game just crashed (reports #131 to #133, #141, #144).
+- A PC whose processor has no AVX2 gets a clear message instead of a game that ends without a word.
+
+## 0.4.24 — Press F1 to talk in voice chat
+
+- F1 turns your microphone on and off in the game, so you can talk in voice chat without a launcher option. A message at the
+  top shows whether it is on. It is off at every start. The key can be changed in the input settings
+  (`hotkey_toggle_microphone`).
+- The function keys (for example F10 for the frame rate) also work while the friends panel is open.
+
+## 0.4.23 — Hear other players in voice chat, menu window fixes and correct penalty lengths
+
+- The game no longer contacts EA's own servers at start-up or when a match link fails. Four addresses lead to the player's
+  own PC, where nothing answers.
+- The player profile window (View Profile on a leaderboard) keeps the controller until it is closed, and Circle closes it.
+  Before, every press also reached the menu behind it: Cross opened a menu tile, and the window stayed open.
+- The Enter Code window (Customize) and the store windows keep the controller in the same way. Before, closing one with
+  Cross also opened the menu tile behind it, and Circle left the menu instead of closing the window.
+- The live rink reports every skater's and goalie's own numbers: goals, assists, shots, hits, saves and more. Needs a
+  game server with player stats. The website and the launcher show them after their next updates.
+
+- Live rink: a double minor now shows as 4 minutes (before: 5), a major as 5 (before: 10) and
+  a misconduct as 10.
+- Voice chat in online matches. You hear the other players; to talk yourself, start with `-VoiceChat on`. The microphone is
+  only open while you are connected to other players, and only speech is sent. Players can be muted in the game's own list.
+  The launcher gets its voice chat option with its next update.
+  Everyone who wants to talk or listen needs this version. Online Team Play and EASHL also need a server with voice chat.
+- The log names a server port that never answered ("Server port ... did not answer within 30 s"), for example when a
+  firewall or security program blocks it. The game itself only shows "Network connection issue".
+
+## 0.4.22 — Club logos, Custom Match invites, sign back in without a restart and clean menu text
+
+- Club logos now show in the TV-style banners of EASHL club matches: the intro, the player banners and the end of the game.
+  Before, there was a block of coloured noise or nothing at all. The game draws these logos on the graphics card and saves them
+  as temporary files, but the runtime never passed the finished picture back to the game. Broken files from earlier sessions are
+  cleared at the next start.
+- Going online again after a lost connection works without restarting the game. The game unloads its sign-in module after each
+  sign-in and loads it again for the next one; the runtime ignored the unload, so the second sign-in hung on "Online Versus".
+
+- Closing the on-screen keyboard with the controller no longer passes the same button press to the game. In Hockey Ultimate Team,
+  Cross on "Done" opened the keyboard again at once, and Circle also left the screen behind it.
+
+- Accepting or leaving an invitation with the controller no longer passes the same button press to the game.
+  Inside Hockey Ultimate Team it opened the selected tile and the game stayed on "Joining invite".
+
+- The invitation window of Play a Friend no longer draws the message over its buttons, and an incoming
+  invitation shows its whole hint on small windows.
+
+- Join a custom match from the main menu with one acceptance in CrossCreaseNet.
+
+- Accept a custom invite from any Online Versus hub tile.
+- Show a confirmed forfeit win when an opponent quits during Online Versus, Online Shootout, HUT Online Seasons and Playoffs, Draft Champions or HUT Competitive Seasons. Keep the connection message for disconnects.
+
+- Let the host set Custom Match rules. Guests can accept and search from the Online Versus hub with a compatible CrossCrease server.
+
+- Invite a friend to Custom Match through CrossCreaseNet in NHL 17 1.00 and 1.08.
+- Invite CrossCreaseNet players who are not your friends: VS and Invite show for every available player in the F3 player list and search, and the dressing room picker lists them after your friends. Turn it off under Your ID in F3. Needs a compatible ID service and game server.
+
+- Show Unranked in the Play With Friends settings (1.00 and 1.08). Retry compressed file overlays with zlib when the first encoding exceeds the original space.
+
+- Restore Online Team Play invitations for base 1.00 with a compatible server. Share eligible friends between the picker and CrossCreaseNet, label private sessions and preserve recent login callbacks during invite cleanup.
+
+- Show read-only career totals in Player and Club Progression (1.00 and 1.08) with a compatible server and avoid the empty badge grid lock.
+- Populate the base-game Ranked Online Team Play tile after delayed stats and missing avatar responses.
+
+- Match the on-screen keyboard to the CrossCreaseNet friends panel with rounded keys and keyboard shortcuts.
+- Use CrossCreaseNet in online notifications, friends, settings and store labels.
+
+- Type directly into single-line text dialogs including EASHL Drop-In room chat. Enter submits, Escape cancels and closing the keyboard with Circle no longer backs out of the room.
+
+- Invite CrossCreaseNet friends to your EASHL Drop-In dressing room from F3 or the invite button with a compatible server (1.00 and 1.08).
+
+- Document how to retry a Drop-In 2v2 invite after both teammates select goalie.
+
+- Invite two teams of two through CrossCreaseNet in base-game Online Team Play and EASHL Drop-In. F3 shows when all four players can search.
+
+- CrossCreaseNet offers Online Team Play and EASHL Drop-In challenges for compatible base-game friends through F3.
+
+- Developer tool: `tools/run_nhl17_server.ps1 -BaseOnly` starts the base game (1.00) against a
+  test server, so online modes can be tested on 1.00, the version most players run.
+
+- NHL 17 with update 1.08 now gets what 1.00 already had: 60 fps for match intros, replays and stoppages at 60 Hz, and consistent vector math on Windows for online play.
+
+- Fixed menu letters that were sometimes garbled or missing, for example in the Online Versus and Shootout hubs.
+  The game writes letters into a text texture while the runtime uploads it, and such a write could be lost for good. Writes just before
+  the upload are caught now too. The same now goes for textures whose smaller sizes are merged right after the upload.
+
 - Both 120 fps modes target full refresh in menus and real-time cutscenes. Limit late-frame recovery to the first third of a refresh to reduce closely spaced frames.
 - Reuse texture view information for unchanged image descriptors.
 - Correct the online frame rate guidance after testing 60 and 120 Hz clients together on 1.00.

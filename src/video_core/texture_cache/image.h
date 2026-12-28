@@ -175,6 +175,7 @@ public:
     u64 gpu_hash{};
     u64 head_hash{};
     u64 tail_hash{};
+    std::optional<bool> in_cpu_cached_memory{}; ///< Filled in when first asked for
 
     struct {
         u32 texture : 1;

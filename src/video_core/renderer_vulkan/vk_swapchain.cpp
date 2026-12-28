@@ -111,16 +111,18 @@ void Swapchain::SetHDR(bool hdr) {
                                                  : surface_format.format);
 }
 
-bool Swapchain::AcquireNextImage() {
+bool Swapchain::AcquireNextImage(vk::Semaphore acquired) {
     vk::Device device = instance.GetDevice();
-    vk::Result result =
-        device.acquireNextImageKHR(swapchain, std::numeric_limits<u64>::max(),
-                                   image_acquired[frame_index], VK_NULL_HANDLE, &image_index);
+    const auto result = device.acquireNextImageKHR(
+        swapchain, std::numeric_limits<u64>::max(), acquired, VK_NULL_HANDLE, &image_index);
 
     switch (result) {
     case vk::Result::eSuccess:
         break;
     case vk::Result::eSuboptimalKHR:
+        // The image was acquired. Consume its semaphore and rebuild after presenting it.
+        needs_recreation = true;
+        return true;
     case vk::Result::eErrorSurfaceLostKHR:
     case vk::Result::eErrorOutOfDateKHR:
     case vk::Result::eErrorUnknown:
@@ -171,8 +173,6 @@ bool Swapchain::Present() {
         ASSERT_MSG(result == vk::Result::eSuccess, "Swapchain presentation failed: {}",
                    vk::to_string(result));
     }
-
-    frame_index = (frame_index + 1) % image_count;
 
     return !needs_recreation;
 }
@@ -287,7 +287,8 @@ void Swapchain::PresentWaitThread(std::stop_token token) {
         u64 shown = 0;
         {
             std::scoped_lock lock{present_wait_mutex};
-            if (swapchain && !pending_present_ids.empty()) {
+            // Destroy clears the queue under this lock before replacing the swapchain.
+            if (!pending_present_ids.empty()) {
                 const u64 id = pending_present_ids.front();
                 const auto result = device.waitForPresentKHR(swapchain, id, 0);
                 if (result == vk::Result::eSuccess) {
@@ -327,29 +328,17 @@ void Swapchain::Destroy() {
         device.destroySwapchainKHR(swapchain);
     }
 
-    for (const auto& sem : image_acquired) {
-        device.destroySemaphore(sem);
-    }
     for (const auto& sem : present_ready) {
         device.destroySemaphore(sem);
     }
 
-    image_acquired.clear();
     present_ready.clear();
 }
 
 void Swapchain::RefreshSemaphores() {
     const vk::Device device = instance.GetDevice();
-    image_acquired.resize(image_count);
     present_ready.resize(image_count);
 
-    for (vk::Semaphore& semaphore : image_acquired) {
-        auto [semaphore_result, sem] = device.createSemaphore({});
-        ASSERT_MSG(semaphore_result == vk::Result::eSuccess,
-                   "Failed to create image acquired semaphore: {}",
-                   vk::to_string(semaphore_result));
-        semaphore = sem;
-    }
     for (vk::Semaphore& semaphore : present_ready) {
         auto [semaphore_result, sem] = device.createSemaphore({});
         ASSERT_MSG(semaphore_result == vk::Result::eSuccess,
@@ -358,7 +347,6 @@ void Swapchain::RefreshSemaphores() {
     }
 
     for (u32 i = 0; i < image_count; ++i) {
-        SetObjectName(device, image_acquired[i], "Swapchain Semaphore: image_acquired {}", i);
         SetObjectName(device, present_ready[i], "Swapchain Semaphore: present_ready {}", i);
     }
 }
@@ -370,6 +358,7 @@ void Swapchain::SetupImages() {
                vk::to_string(images_result));
     images = std::move(imgs);
     image_count = static_cast<u32>(images.size());
+    image_index = 0;
     images_view.resize(image_count);
     for (u32 i = 0; i < image_count; ++i) {
         if (images_view[i]) {

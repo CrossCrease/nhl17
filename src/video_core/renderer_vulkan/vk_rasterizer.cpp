@@ -49,10 +49,10 @@ Rasterizer::Rasterizer(const Instance& instance_, Scheduler& scheduler_, Runtime
     }
     memory->SetRasterizer(this);
 
-    scheduler.SetSubmitCallback([this](Vulkan::SubmitInfo& info) {
+    scheduler.SetSubmitCallback([this](Vulkan::SubmitInfo& info, u64 signal_value) {
         buffer_cache.RecordReadbackSnapshots();
         runtime.FlushBarriers();
-        buffer_cache.SubmitPendingArenaBinds(info);
+        buffer_cache.SubmitPendingArenaBinds(info, signal_value);
     });
 }
 
@@ -467,6 +467,17 @@ bool Rasterizer::BindResources(const Pipeline* pipeline) {
     set_writes.clear();
     buffer_infos.clear();
     image_infos.clear();
+
+    // The limit per shader does not cover multiple stages, samplers and mip arrays.
+    // Reserve before taking any pointers for the descriptor writes.
+    const u32 count = pipeline->DescriptorCount();
+    if (count > image_bindings.size()) {
+        const u32 capacity = std::max(count, Shader::NUM_IMAGES);
+        image_bindings.resize(capacity);
+        texture_keys.resize(capacity);
+        image_infos.reserve(capacity);
+        buffer_infos.reserve(capacity);
+    }
 
     bool uses_dma = false;
 
@@ -948,9 +959,15 @@ void Rasterizer::BindTextures(const Shader::Info& stage, Shader::Backend::Bindin
         const auto tsharp = image_desc.GetSharp(stage);
         const auto data_fmt = tsharp.GetDataFmt();
         const auto num_fmt = tsharp.GetNumberFmt();
+        const u32 num_bindings = image_desc.NumBindings(stage);
+        image_descriptor_array_sizes.push_back(num_bindings);
+        const auto bind_null = [&] {
+            for (u32 i = 0; i < num_bindings; ++i) {
+                image_bindings[num_images++].image_id = {};
+            }
+        };
         if (tsharp.Address() == 0 || data_fmt == AmdGpu::DataFormat::FormatInvalid) {
-            image_bindings[num_images++].image_id = {};
-            image_descriptor_array_sizes.push_back(1);
+            bind_null();
             continue;
         }
 
@@ -961,15 +978,12 @@ void Rasterizer::BindTextures(const Shader::Info& stage, Shader::Backend::Bindin
                         "data_format={}, num_format={}",
                         tsharp.Address(), tsharp.pitch, tsharp.width, static_cast<u32>(data_fmt),
                         static_cast<u32>(num_fmt));
-            image_bindings[num_images++].image_id = {};
-            image_descriptor_array_sizes.push_back(1);
+            bind_null();
             continue;
         }
 
         const Shader::MipStorageFallbackMode mip_fallback_mode = image_desc.mip_fallback_mode;
-        const u32 num_bindings = image_desc.NumBindings(stage);
-
-        for (auto i = 0; i < num_bindings; i++) {
+        for (u32 i = 0; i < num_bindings; i++) {
             auto& key = texture_keys[num_images];
             auto& [image_id, desc] = image_bindings[num_images++];
             if (key.depth == image_desc.is_depth && key.array == image_desc.is_array &&
@@ -1007,17 +1021,15 @@ void Rasterizer::BindTextures(const Shader::Info& stage, Shader::Backend::Bindin
             }
             image->binding.is_bound = 1u;
         }
-
-        image_descriptor_array_sizes.push_back(num_bindings);
     }
 
     // Second pass to re-bind images that were updated after binding
     for (u32 i = 0; i < num_images; ++i) {
         auto& [image_id, desc] = image_bindings[i];
-        bool is_storage = desc.type == VideoCore::TextureCache::BindingType::Storage;
         if (!image_id) {
             image_infos.emplace_back(VK_NULL_HANDLE, VK_NULL_HANDLE, vk::ImageLayout::eGeneral);
         } else {
+            const bool is_storage = desc.type == VideoCore::TextureCache::BindingType::Storage;
             if (auto& old_image = texture_cache.GetImage(image_id);
                 old_image.binding.needs_rebind) {
                 old_image.binding = {};
@@ -1074,10 +1086,11 @@ void Rasterizer::BindTextures(const Shader::Info& stage, Shader::Backend::Bindin
     }
 
     u32 image_info_idx = first_image_idx;
-    u32 image_binding_idx = 0;
-    for (u32 array_size : image_descriptor_array_sizes) {
-        const auto& [_, desc] = image_bindings[image_binding_idx];
-        const bool is_storage = desc.type == VideoCore::TextureCache::BindingType::Storage;
+    for (u32 i = 0; i < stage.images.size(); ++i) {
+        const u32 array_size = image_descriptor_array_sizes[i];
+        // A null slot has no current ImageDesc. Match the layout even if the previous draw
+        // used the same slot for the opposite kind of image.
+        const bool is_storage = stage.images[i].is_written;
         auto& set_write = set_writes[set_write_index++];
         set_write.dstSet = VK_NULL_HANDLE;
         set_write.dstBinding = binding.unified;
@@ -1088,7 +1101,6 @@ void Rasterizer::BindTextures(const Shader::Info& stage, Shader::Backend::Bindin
         set_write.pImageInfo = &image_infos[image_info_idx];
 
         image_info_idx += array_size;
-        image_binding_idx += array_size;
         binding.unified += array_size;
     }
 

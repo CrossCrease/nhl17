@@ -29,7 +29,7 @@ MemoryManager::MemoryManager() {
     }
 
     // Pre-initialize direct backing
-    auto total_size = ORBIS_KERNEL_TOTAL_MEM_DEV_PRO;
+    auto total_size = Libraries::Kernel::InitialTotalMemory();
     s32 extra_dmem = EmulatorSettings.GetExtraDmemInMBytes();
     if (extra_dmem != 0) {
         total_size += extra_dmem * 1_MB;
@@ -169,6 +169,19 @@ const u8* MemoryManager::GetBackingPointer(VAddr address, u64 size) {
     }
     const auto* entry = impl.BackingPages().find(address >> GUEST_PAGE_BITS);
     return entry && *entry ? *entry + offset_in_page : nullptr;
+}
+
+s32 MemoryManager::GetBackingMemoryType(VAddr address) {
+    std::shared_lock lk{mutex};
+    if (!IsValidMapping(address)) {
+        return -1;
+    }
+    const auto& vma = FindVMA(address)->second;
+    if (vma.type != VMAType::Direct || vma.phys_areas.empty()) {
+        return -1;
+    }
+    const auto it = std::prev(vma.phys_areas.upper_bound(address - vma.base));
+    return it->second.memory_type;
 }
 
 bool MemoryManager::TryWriteBacking(void* address, const void* data, u64 size) {

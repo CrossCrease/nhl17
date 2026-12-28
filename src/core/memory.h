@@ -260,6 +260,10 @@ public:
     /// not backed or crosses a guest page.
     const u8* GetBackingPointer(VAddr address, u64 size);
 
+    /// Direct memory type (ORBIS_KERNEL_WB_ONION and so on) behind an address, or -1 when the
+    /// address is not direct memory.
+    s32 GetBackingMemoryType(VAddr address);
+
     bool TryWriteBacking(void* address, const void* data, u64 size);
 
     void SetupMemoryRegions(u64 flexible_size, bool use_extended_mem1, bool use_extended_mem2);

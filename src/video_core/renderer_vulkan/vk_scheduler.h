@@ -475,7 +475,7 @@ private:
 };
 
 using SessionFunc = Common::UniqueFunction<void>;
-using SubmitFunc = Common::UniqueFunction<void, SubmitInfo&>;
+using SubmitFunc = Common::UniqueFunction<void, SubmitInfo&, u64>;
 
 class Scheduler {
 public:
@@ -519,7 +519,7 @@ public:
         this->on_session = std::move(on_session);
     }
 
-    /// Sets a function to be called on every scheduler submission.
+    /// Called with the submission and the timeline value it will signal on completion.
     void SetSubmitCallback(SubmitFunc&& on_submit) {
         this->on_submit = std::move(on_submit);
     }

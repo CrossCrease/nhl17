@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstring>
 #include <map>
 #include <mutex>
@@ -288,6 +289,31 @@ void NoteP2PPeer(OrbisNetId s, bool sent, const OrbisNetSockaddr* addr, u32 len)
         }
     }
     LOG_INFO(Lib_Net, "socket {}: first P2P packet {} {}", s, sent ? "to" : "from", text);
+}
+
+namespace {
+std::atomic<std::chrono::steady_clock::time_point> g_last_datagram{};
+} // namespace
+
+void NoteMatchDatagram(const OrbisNetSockaddr* addr, u32 len) {
+    if (addr == nullptr || addr->sa_family != ORBIS_NET_AF_INET ||
+        len < sizeof(OrbisNetSockaddrIn)) {
+        return;
+    }
+    OrbisNetSockaddrIn in;
+    std::memcpy(&in, addr, sizeof(in));
+    // Port 9999 is the game's search for players in the home network, which has no link yet.
+    if (const u16 port = sceNetNtohs(in.sin_port); port != 0 && port != 9999) {
+        g_last_datagram = std::chrono::steady_clock::now();
+    }
+}
+
+bool HasMatchLink() {
+    // Linked games send something at least twice a second, also while nothing happens.
+    constexpr auto Silence = std::chrono::seconds{10};
+    const auto last = g_last_datagram.load();
+    return last != std::chrono::steady_clock::time_point{} &&
+           std::chrono::steady_clock::now() - last < Silence;
 }
 
 void LogSocketClosed(OrbisNetId s) {

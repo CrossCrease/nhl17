@@ -21,6 +21,10 @@ std::string OptionName(s32 level, s32 name);
 std::string EpollEventsName(u32 events);
 void CountTraffic(OrbisNetId s, bool sent, s64 bytes);
 void NoteP2PPeer(OrbisNetId s, bool sent, const OrbisNetSockaddr* addr, u32 len);
+/// Remembers when another player or a match server last sent something.
+void NoteMatchDatagram(const OrbisNetSockaddr* addr, u32 len);
+/// Whether the game has a link to another player or a match server.
+bool HasMatchLink();
 void LogSocketClosed(OrbisNetId s);
 
 } // namespace Libraries::Net

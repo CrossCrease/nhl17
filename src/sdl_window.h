@@ -29,7 +29,7 @@ enum class WindowSystemType : u8 {
 };
 
 struct WindowSystemInfo {
-    // Connection to a display server. This is used on X11 and Wayland platforms.
+    // Display connection on X11 and Wayland, window instance on Windows.
     void* display_connection = nullptr;
 
     // Render surface. This is a pointer to the native window handle, which depends

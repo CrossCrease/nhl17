@@ -12,6 +12,7 @@
 #include <fmt/xchar.h>
 #include <hwinfo/hwinfo.h>
 
+#include "common/crash_report.h"
 #include "common/debug.h"
 #include "common/logging/log.h"
 #include "common/string_util.h"
@@ -692,7 +693,9 @@ void Emulator::Run(std::filesystem::path file, std::vector<std::string> args,
         LOG_CRITICAL(Loader, "Failed to load game's eboot.bin: {}", guest_eboot_path);
         std::quick_exit(0);
     }
-    CrossCreaseLive::Start(linker->GetModule(0)->GetBaseAddress());
+    const auto game_base = linker->GetModule(0)->GetBaseAddress();
+    Common::SetCrashReportGameBase(game_base);
+    CrossCreaseLive::Start(game_base);
 
 #ifdef ENABLE_DISCORD_RPC
     // Discord RPC

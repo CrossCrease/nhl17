@@ -14,6 +14,7 @@
 #include <hwinfo/hwinfo.h>
 
 #include "common/arch.h"
+#include "common/error.h"
 #include "common/key_manager.h"
 #include "common/logging/log.h"
 #include "common/memory_patcher.h"
@@ -50,9 +51,10 @@ static std::string HardwareHeader() {
         }
         return names.empty() ? std::string{"unavailable"} : names;
     };
-    return fmt::format("CPU: {}\nGPU: {}\n",
+    return fmt::format("CPU: {}\nGPU: {}\nMemory: {}\n",
                        models(hwinfo::getAllCPUs, [](const auto& cpu) { return cpu.modelName(); }),
-                       models(hwinfo::getAllGPUs, [](const auto& gpu) { return gpu.name(); }));
+                       models(hwinfo::getAllGPUs, [](const auto& gpu) { return gpu.name(); }),
+                       Common::DescribeHostMemory());
 }
 
 int main(int argc, char* argv[]) {
