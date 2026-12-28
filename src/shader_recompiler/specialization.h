@@ -50,8 +50,7 @@ struct ImageSpecialization {
     bool is_srgb = false;
     AmdGpu::CompMapping dst_select{};
     AmdGpu::NumberConversion num_conversion{};
-    // FIXME any pipeline cache changes needed?
-    u32 num_bindings = 0;
+    u32 num_bindings = 1;
 
     bool operator==(const ImageSpecialization&) const = default;
 };
@@ -229,7 +228,9 @@ struct StageSpecialization {
             }
         }
         for (u32 i = 0; i < images.size(); i++) {
-            if (other.bitset[binding++] && images[i] != other.images[i]) {
+            // Even a null image must preserve the layout of all following bindings.
+            if (images[i].num_bindings != other.images[i].num_bindings ||
+                (other.bitset[binding++] && images[i] != other.images[i])) {
                 return false;
             }
         }

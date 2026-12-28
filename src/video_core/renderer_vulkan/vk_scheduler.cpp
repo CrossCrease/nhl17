@@ -292,7 +292,7 @@ void Scheduler::SubmitThreaded(SubmitInfo& info) {
     // lock to submit earlier work, so they run without holding it.
     const u64 signal_value = work_semaphore.NextTick();
     if (on_submit) {
-        on_submit(info);
+        on_submit(info, u64{signal_value});
     }
     if (on_session) {
         on_session();
@@ -357,7 +357,8 @@ void Scheduler::RecorderSubmit(SubmitInfo info, vk::CommandBuffer upload, u64 si
         if (submit_result == vk::Result::eErrorDeviceLost) {
             instance.LogDeviceLost("queue submit");
         }
-        ASSERT_MSG(submit_result != vk::Result::eErrorDeviceLost, "Device lost during submit");
+        ASSERT_MSG(submit_result == vk::Result::eSuccess, "Queue submit failed: {}",
+                   vk::to_string(submit_result));
     }
     submitted_tick.store(signal_value, std::memory_order_release);
     submitted_tick.notify_all();
@@ -386,7 +387,7 @@ void Scheduler::SubmitExecution(SubmitInfo& info) {
 #endif
 
     if (on_submit) {
-        on_submit(info);
+        on_submit(info, u64{signal_value});
     }
 
     EndSession();
@@ -432,7 +433,8 @@ void Scheduler::SubmitExecution(SubmitInfo& info) {
     if (submit_result == vk::Result::eErrorDeviceLost) {
         instance.LogDeviceLost("queue submit");
     }
-    ASSERT_MSG(submit_result != vk::Result::eErrorDeviceLost, "Device lost during submit");
+    ASSERT_MSG(submit_result == vk::Result::eSuccess, "Queue submit failed: {}",
+               vk::to_string(submit_result));
 
     work_semaphore.Refresh();
     BeginSession();

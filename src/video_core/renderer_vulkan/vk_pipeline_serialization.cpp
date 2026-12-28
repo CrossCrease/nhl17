@@ -20,9 +20,9 @@
 
 namespace Serialization {
 /* You should increment versions below once corresponding serialization scheme is changed. */
-static constexpr u32 ShaderBinaryVersion = 11u;
+static constexpr u32 ShaderBinaryVersion = 12u;
 static constexpr u32 ShaderMetaVersion = 6u;
-static constexpr u32 PipelineKeyVersion = 4u;
+static constexpr u32 PipelineKeyVersion = 5u;
 } // namespace Serialization
 
 namespace Vulkan {
@@ -171,9 +171,6 @@ bool PipelineCache::LoadComputePipeline(Serialization::Archive& ar) {
         std::make_unique<ComputePipeline>(instance, scheduler, desc_heap, profile, *pipeline_cache,
                                           compute_key, *infos[0], modules[0], sdata, true);
 
-    infos.fill(nullptr);
-    modules.fill(nullptr);
-
     return true;
 }
 
@@ -199,6 +196,7 @@ void GraphicsPipeline::SerializationSupport::Serialize(Serialization::Archive& a
     sdata.Write(multisampling);
     sdata.Write(tcs);
     sdata.Write(tes);
+    sdata.Write(fragment);
 }
 
 bool GraphicsPipeline::SerializationSupport::Deserialize(Serialization::Archive& ar) {
@@ -210,6 +208,7 @@ bool GraphicsPipeline::SerializationSupport::Deserialize(Serialization::Archive&
     sdata.Read(multisampling);
     sdata.Read(tcs);
     sdata.Read(tes);
+    sdata.Read(fragment);
     return true;
 }
 
@@ -246,10 +245,6 @@ bool PipelineCache::LoadGraphicsPipeline(Serialization::Archive& ar) {
         instance, scheduler, desc_heap, profile, graphics_key, *pipeline_cache, infos,
         runtime_infos, fetch_shader, modules, sdata, true);
 
-    infos.fill(nullptr);
-    modules.fill(nullptr);
-    fetch_shader = nullptr;
-
     return true;
 }
 
@@ -266,6 +261,17 @@ bool PipelineCache::LoadPipelineStage(Serialization::Archive& ar, size_t stage) 
     auto it_pgm = program_cache.find(hash);
     vk::ShaderModule module{};
     if (it_pgm != program_cache.end()) {
+        // The layout is built from the first permutation's user data during preload.
+        // Defer incompatible arrays until the draw supplies its own user data.
+        const auto& info = it_pgm.value()->info;
+        if (info.images.size() != spec.images.size()) {
+            return false;
+        }
+        for (u32 i = 0; i < info.images.size(); ++i) {
+            if (info.images[i].NumBindings(info) != spec.images[i].num_bindings) {
+                return false;
+            }
+        }
         const auto& variants = it_pgm.value()->modules;
         const auto it = std::ranges::find(variants, spec, &Program::Module::spec);
         if (it != variants.end()) {
@@ -412,6 +418,11 @@ void PipelineCache::WarmUp() {
             } else {
                 result = LoadGraphicsPipeline(ar);
             }
+
+            // A stale or incomplete pipeline can fail after loading only some stages.
+            infos.fill(nullptr);
+            modules.fill(nullptr);
+            fetch_shader = nullptr;
 
             if (result) {
                 ++num_pipelines;

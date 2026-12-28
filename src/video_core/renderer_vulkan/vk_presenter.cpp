@@ -494,6 +494,9 @@ Presenter::Presenter(Frontend::WindowSDL& window_, AmdGpu::Liverpool* liverpool_
         auto fence = Check<"create present done fence">(
             device.createFence({.flags = vk::FenceCreateFlagBits::eSignaled}));
         frame.present_done = fence;
+        // Waiting for this frame's fence also guarantees the previous acquire wait completed.
+        frame.image_acquired = Check<"create acquire semaphore">(device.createSemaphore({}));
+        SetObjectName(device, frame.image_acquired, "Frame acquire #{}", i);
         free_queue.push(&frame);
     }
 
@@ -529,6 +532,7 @@ Presenter::~Presenter() {
         vmaDestroyImage(instance.GetAllocator(), frame.image, frame.allocation);
         device.destroyImageView(frame.image_view);
         device.destroyFence(frame.present_done);
+        device.destroySemaphore(frame.image_acquired);
     }
 }
 
@@ -623,8 +627,7 @@ Frame* Presenter::PrepareLastFrame() {
         if (result == vk::Result::eErrorDeviceLost) {
             instance.LogDeviceLost("waiting for a frame");
         }
-        ASSERT_MSG(result != vk::Result::eErrorDeviceLost,
-                   "Device lost during waiting for a frame");
+        UNREACHABLE_MSG("Frame wait failed: {}", vk::to_string(result));
     }
 
     auto& scheduler = flip_scheduler;
@@ -877,9 +880,9 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
         swapchain.Recreate(window.GetWidth(), window.GetHeight());
     }
 
-    if (!swapchain.AcquireNextImage()) {
+    if (!swapchain.AcquireNextImage(frame->image_acquired)) {
         swapchain.Recreate(window.GetWidth(), window.GetHeight());
-        if (!swapchain.AcquireNextImage()) {
+        if (!swapchain.AcquireNextImage(frame->image_acquired)) {
             // User resizes the window too fast and GPU can't keep up. Skip this frame.
             LOG_WARNING(Render_Vulkan, "Skipping frame!");
             free_frame();
@@ -1096,7 +1099,7 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
     }
 
     SubmitInfo info{};
-    info.AddWait(swapchain.GetImageAcquiredSemaphore());
+    info.AddWait(frame->image_acquired);
     info.AddWait(frame->ready_semaphore, frame->ready_tick);
     info.AddSignal(swapchain.GetPresentReadySemaphore());
     info.AddSignal(frame->present_done);
@@ -1134,25 +1137,15 @@ Frame* Presenter::GetRenderFrame() {
     }
 
     const vk::Device device = instance.GetDevice();
-    vk::Result result{};
-
-    const auto wait = [&]() {
-        result = device.waitForFences(frame->present_done, false, std::numeric_limits<u64>::max());
-        return result;
-    };
-
     // Wait for the presentation to be finished so all frame resources are free
-    while (wait() != vk::Result::eSuccess) {
-        if (result == vk::Result::eErrorDeviceLost) {
-            instance.LogDeviceLost("waiting for a frame");
-        }
-        ASSERT_MSG(result != vk::Result::eErrorDeviceLost,
-                   "Device lost during waiting for a frame");
-        // Retry if the waiting times out
-        if (result == vk::Result::eTimeout) {
-            continue;
-        }
+    vk::Result result;
+    do {
+        result = device.waitForFences(frame->present_done, false, std::numeric_limits<u64>::max());
+    } while (result == vk::Result::eTimeout);
+    if (result == vk::Result::eErrorDeviceLost) {
+        instance.LogDeviceLost("waiting for a frame");
     }
+    ASSERT_MSG(result == vk::Result::eSuccess, "Frame wait failed: {}", vk::to_string(result));
 
     if (frame->width != expected_frame_width || frame->height != expected_frame_height ||
         frame->is_hdr != swapchain.GetHDR()) {

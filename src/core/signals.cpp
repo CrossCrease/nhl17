@@ -35,7 +35,29 @@ namespace Core {
 // eboot and the system modules are loaded; matched against the "Loading module ... to 0x..."
 // lines this gives the guest call chain. The stack is read with ReadProcessMemory so that a
 // bad stack pointer cannot fault again inside the handler.
-static void LogUnhandledExceptionContext(const CONTEXT* ctx) noexcept {
+static void LogUnhandledExceptionContext(const EXCEPTION_POINTERS* exception) noexcept {
+    const auto* record = exception->ExceptionRecord;
+    if (record->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && record->NumberParameters >= 2) {
+        const auto operation = record->ExceptionInformation[0];
+        LOG_CRITICAL(Debug, "Access violation: {} at {:#x}",
+                     operation == 0 ? "read" : operation == 1 ? "write" : "execute",
+                     record->ExceptionInformation[1]);
+    }
+    MEMORY_BASIC_INFORMATION region{};
+    if (VirtualQuery(record->ExceptionAddress, &region, sizeof(region)) && region.Type == MEM_IMAGE) {
+        const char* module = region.AllocationBase == GetModuleHandleA(nullptr) ? "runtime" : "other";
+        for (const char* name : {"nvoglv64.dll", "amdvlk64.dll", "igvk64.dll", "vulkan-1.dll",
+                                 "ntdll.dll", "KERNELBASE.dll", "ucrtbase.dll"}) {
+            if (region.AllocationBase == GetModuleHandleA(name)) {
+                module = name;
+                break;
+            }
+        }
+        LOG_CRITICAL(Debug, "Host module: {} + {:#x}", module,
+                     reinterpret_cast<uintptr_t>(record->ExceptionAddress) -
+                         reinterpret_cast<uintptr_t>(region.AllocationBase));
+    }
+    const auto* ctx = exception->ContextRecord;
     if (ctx == nullptr) {
         return;
     }
@@ -185,10 +207,10 @@ static LONG WINAPI SignalHandler(EXCEPTION_POINTERS* pExp) noexcept {
     // CrossCrease (report #11): a vectored handler sees every exception first, before the
     // try/except blocks that expect it. Windows DLLs raise software exceptions that they catch
     // themselves (RpcRaiseException with 0x6bf, C++ throws, ...); treating those as a crash
-    // shut the game down although nothing was wrong. Only hardware faults, which map to a
-    // guest signal, are reported here. Any other exception goes on to the normal handlers;
+    // shut the game down although nothing was wrong. Host workers may also handle access
+    // violations locally. Give their normal handlers a chance after our memory hooks run;
     // if none takes it, UnhandledExceptionReporter writes the crash report.
-    if (guest_info._si_signo == 0) {
+    if (guest_info._si_signo == 0 || (!g_curthread && code == EXCEPTION_ACCESS_VIOLATION)) {
         return EXCEPTION_CONTINUE_SEARCH;
     }
 
@@ -196,7 +218,7 @@ static LONG WINAPI SignalHandler(EXCEPTION_POINTERS* pExp) noexcept {
         use_static_windows_guest_red_zone_protection ? static_protection_exception : true;
     if (report_unhandled) {
         LOG_CRITICAL(Debug, "Unhandled Exception code {:#x} at {}", code, address);
-        LogUnhandledExceptionContext(pExp->ContextRecord);
+        LogUnhandledExceptionContext(pExp);
         Common::WriteCrashReport("exception", fmt::format("{:#x}", code), fmt::format("{}", address));
         Common::Singleton<Core::Emulator>::Instance()->Shutdown();
     }
@@ -210,7 +232,7 @@ static LONG WINAPI UnhandledExceptionReporter(EXCEPTION_POINTERS* pExp) noexcept
         const DWORD code = pExp->ExceptionRecord->ExceptionCode;
         const PVOID address = pExp->ExceptionRecord->ExceptionAddress;
         LOG_CRITICAL(Debug, "Unhandled Exception code {:#x} at {}", code, address);
-        LogUnhandledExceptionContext(pExp->ContextRecord);
+        LogUnhandledExceptionContext(pExp);
         Common::WriteCrashReport("exception", fmt::format("{:#x}", code),
                                  fmt::format("{}", address));
         Common::Singleton<Core::Emulator>::Instance()->Shutdown();

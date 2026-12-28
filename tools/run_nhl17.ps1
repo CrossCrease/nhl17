@@ -25,6 +25,8 @@ param(
     [ValidateSet('off', 'listen', 'on')][string]$VoiceChat,
     [switch]$RecoverLateFlips,
     [switch]$TimingLog,
+    # A window by default, for development; the start program players use defaults to borderless full screen.
+    [ValidateSet('borderless', 'windowed')][string]$Display = 'windowed',
     [ValidateSet(60, 120)][int]$FrameRate = 60
 )
 $ErrorActionPreference = 'Stop'
@@ -81,6 +83,8 @@ $config = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
 $config.GPU.readbacks_mode = 2
 $config.GPU.readback_linear_images_enabled = $true
 $config.GPU.vblank_frequency = $FrameRate
+$config.GPU.full_screen = $Display -eq 'borderless'
+$config.GPU.full_screen_mode = $(if ($Display -eq 'borderless') { 'Fullscreen (Borderless)' } else { 'Windowed' })
 if ($Scaling -ne 'default') {
     $config.GPU.fsr_enabled = $Scaling -ne 'off'
     $config.GPU.rcas_enabled = $Scaling -eq 'sharp'
@@ -120,8 +124,8 @@ if ($patchFiles.Count -eq 1) {
 }
 if ($resolvedPatchFile) { $arguments += ' -p "' + $resolvedPatchFile + '"' }
 $values = @{
-    SDL_WINDOW_ACTIVATE_WHEN_SHOWN = '0'
-    SDL_WINDOW_ACTIVATE_WHEN_RAISED = '0'
+    SDL_WINDOW_ACTIVATE_WHEN_SHOWN = $(if ($Display -eq 'borderless') { '1' } else { '0' })
+    SDL_WINDOW_ACTIVATE_WHEN_RAISED = $(if ($Display -eq 'borderless') { '1' } else { '0' })
     SHADPS4_ENABLE_IPC = 'false'
     SHADPS4_PAD_PIPE = 'true'
     SHADPS4_BUFFER_READBACK_KIB = [string]$BufferReadbackWindowKiB
@@ -173,6 +177,7 @@ try {
         FastShaderMath = $config.GPU.fast_shader_math
         VblankFrequency = $config.GPU.vblank_frequency
         Resolution = $Resolution
+        Display = $Display
         InternalWidth = $config.GPU.internal_screen_width
         InternalHeight = $config.GPU.internal_screen_height
         PresentMode = $config.GPU.present_mode

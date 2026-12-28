@@ -31,7 +31,7 @@ public:
     void Recreate(u32 width, u32 height);
 
     /// Acquires the next image in the swapchain.
-    bool AcquireNextImage();
+    bool AcquireNextImage(vk::Semaphore acquired);
 
     /// Presents the current image and move to the next one
     bool Present();
@@ -73,16 +73,8 @@ public:
         return image_count;
     }
 
-    u32 GetFrameIndex() const {
-        return frame_index;
-    }
-
     vk::Extent2D GetExtent() const {
         return extent;
-    }
-
-    [[nodiscard]] vk::Semaphore GetImageAcquiredSemaphore() const {
-        return image_acquired[frame_index];
     }
 
     [[nodiscard]] vk::Semaphore GetPresentReadySemaphore() const {
@@ -134,13 +126,11 @@ private:
     vk::CompositeAlphaFlagBitsKHR composite_alpha;
     std::vector<vk::Image> images;
     std::vector<vk::ImageView> images_view;
-    std::vector<vk::Semaphore> image_acquired;
     std::vector<vk::Semaphore> present_ready;
     u32 width = 0;
     u32 height = 0;
     u32 image_count = 0;
     u32 image_index = 0;
-    u32 frame_index = 0;
     bool needs_recreation = true;
     bool needs_hdr = false;    // The game requested HDR swapchain
     bool supports_hdr = false; // SC supports HDR output

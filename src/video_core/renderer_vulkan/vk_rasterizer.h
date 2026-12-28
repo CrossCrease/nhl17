@@ -161,13 +161,13 @@ private:
         bool storage{};
         VideoCore::ImageViewInfo view{};
     };
-    std::array<TextureKey, Shader::NUM_IMAGES> texture_keys{};
-    std::array<ImageBinding, Shader::NUM_IMAGES> image_bindings;
+    std::vector<TextureKey> texture_keys;
+    std::vector<ImageBinding> image_bindings;
     std::array<ImageBinding, AmdGpu::NUM_COLOR_BUFFERS> cb_descs;
     ImageBinding db_desc;
 
-    boost::container::static_vector<vk::DescriptorImageInfo, Shader::NUM_IMAGES> image_infos;
-    boost::container::static_vector<vk::DescriptorBufferInfo, Shader::NUM_BUFFERS> buffer_infos;
+    std::vector<vk::DescriptorImageInfo> image_infos;
+    std::vector<vk::DescriptorBufferInfo> buffer_infos;
 
     struct BoundBuffer {
         const VideoCore::Buffer* buffer;
