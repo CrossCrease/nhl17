@@ -14,6 +14,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
   pipelines are rebuilt on first use after the update. The reported device resets remain under investigation.
 - Failed GPU submissions and waits now report the error instead of waiting indefinitely for work
   that cannot finish. A lost device still requires a restart.
+- Fixed a possible crash in the jersey editor on graphics cards with little memory. When memory ran low, an old
+  picture could be written over memory the game had already used for something else (probable cause of report #177).
 - Let Windows handle recoverable access violations on host threads. Crash files now include the
   game version and load address when available, even if the player sends no log.
 

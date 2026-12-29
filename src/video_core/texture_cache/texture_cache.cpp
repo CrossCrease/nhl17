@@ -202,11 +202,27 @@ void TextureCache::DownloadImageMemory(ImageId image_id, DownloadMemoryFlags fla
 
     tile_manager.TileImage(image, buffer_copies, download.buffer, download.offset);
 
-    const auto write_data = [this, image_addr, copy_size, download, discard_buffer_cache, is_sync] {
+    const auto write_data = [this, image_id, image_addr, copy_size, download, discard_buffer_cache,
+                             is_sync] {
         download.Invalidate();
-        Core::Memory::Instance()->TryWriteBacking(std::bit_cast<u8*>(image_addr), download.mapped,
-                                                  copy_size);
+        bool written = true;
         if (discard_buffer_cache) {
+            // The guest may have reused the memory while the GPU was copying the image. Its data
+            // is newer than the image then, and must not be overwritten. A guest write that comes
+            // during the copy below faults, waits for the lock and lands after it.
+            Image& image = slot_images[image_id];
+            std::scoped_lock lk{image.mutex};
+            MarkDirtyIfEdgesModified(image);
+            written = image.HasGpuValidData();
+            if (written) {
+                Core::Memory::Instance()->TryWriteBacking(std::bit_cast<u8*>(image_addr),
+                                                          download.mapped, copy_size);
+            }
+        } else {
+            Core::Memory::Instance()->TryWriteBacking(std::bit_cast<u8*>(image_addr),
+                                                      download.mapped, copy_size);
+        }
+        if (discard_buffer_cache && written) {
             buffer_cache.UnmarkRegionAsGpuModified(image_addr, copy_size, true);
         }
         if (!is_sync) {
@@ -300,6 +316,14 @@ void TextureCache::UnmapMemory(VAddr cpu_addr, size_t size) {
     SmallVector<ImageId, 16> deleted_images;
     ForEachImageInRegion(cpu_addr, size, [&](ImageId id, Image&) { deleted_images.push_back(id); });
     for (const ImageId id : deleted_images) {
+        Image& image = slot_images[id];
+        if (True(image.flags & ImageFlagBits::PendingRemoval)) {
+            // The garbage collector is about to free this image. Only stop its write back.
+            std::scoped_lock lk{image.mutex};
+            image.flags |= ImageFlagBits::CpuDirty;
+            UntrackImage(id);
+            continue;
+        }
         // TODO: Download image data back to host.
         FreeImage(id);
     }
@@ -1191,10 +1215,13 @@ void TextureCache::GarbageCollectImages() {
     size_t num_deletions = 0;
     boost::container::small_vector<ImageId, 8> download_queue;
     boost::container::small_vector<ImageId, 8> maybe_download;
+    // Memory of the images that are freed once they are written back.
+    u64 pending_size = 0;
+    const auto used_memory = [&] { return total_used_memory - pending_size; };
 
     const auto configure = [&](bool allow_aggressive) {
-        pressured = total_used_memory >= pressure_gc_memory;
-        aggresive = allow_aggressive && total_used_memory >= critical_gc_memory;
+        pressured = used_memory() >= pressure_gc_memory;
+        aggresive = allow_aggressive && used_memory() >= critical_gc_memory;
         ticks_to_destroy = aggresive ? 160 : pressured ? 80 : 16;
         ticks_to_destroy = std::min(ticks_to_destroy, gc_tick);
         num_deletions = aggresive ? 40 : pressured ? 20 : 10;
@@ -1202,6 +1229,9 @@ void TextureCache::GarbageCollectImages() {
     const auto clean_up = [&](Image& image) {
         if (num_deletions == 0) {
             return true;
+        }
+        if (True(image.flags & ImageFlagBits::PendingRemoval)) {
+            return false;
         }
         // An edge write means the guest reused the memory, so the image is freed without download.
         MarkDirtyIfEdgesModified(image);
@@ -1212,8 +1242,14 @@ void TextureCache::GarbageCollectImages() {
         --num_deletions;
         const auto image_id = slot_images.GetSlotId(image);
         if (download) {
-            UntrackImage(image_id);
-            UnregisterImage(image_id);
+            // Keep the image registered and its pages watched until it is written back, so that
+            // a guest write in the meantime is noticed.
+            {
+                std::scoped_lock lk{image.mutex};
+                image.flags |= ImageFlagBits::PendingRemoval;
+            }
+            TrackImage(image_id);
+            pending_size += Common::AlignUp(image.SizeBytes(), 1024);
             if (image.gpu_hash != 0) {
                 buffer_cache.ReadMemory(image.info.guest_address, image.info.guest_size, false,
                                         true, true);
@@ -1224,13 +1260,13 @@ void TextureCache::GarbageCollectImages() {
         } else {
             FreeImage(image_id);
         }
-        if (total_used_memory < critical_gc_memory) {
+        if (used_memory() < critical_gc_memory) {
             if (aggresive) {
                 num_deletions >>= 2;
                 aggresive = false;
                 return false;
             }
-            if (pressured && total_used_memory < pressure_gc_memory) {
+            if (pressured && used_memory() < pressure_gc_memory) {
                 num_deletions >>= 1;
                 pressured = false;
             }
@@ -1242,7 +1278,7 @@ void TextureCache::GarbageCollectImages() {
     configure(false);
     image_lru_cache.ForEachItemBelow(gc_tick - ticks_to_destroy, clean_up);
 
-    if (total_used_memory >= critical_gc_memory) {
+    if (used_memory() >= critical_gc_memory) {
         // If we are still over the critical limit, run an aggressive GC
         configure(true);
         image_lru_cache.ForEachItemBelow(gc_tick - ticks_to_destroy, clean_up);
@@ -1260,7 +1296,7 @@ void TextureCache::GarbageCollectImages() {
             if (image.gpu_hash == hash) {
                 download_queue.push_back(image_id);
             } else {
-                DeleteImage(image_id);
+                FreeImage(image_id);
             }
         }
     }
@@ -1282,7 +1318,7 @@ void TextureCache::GarbageCollectImages() {
     }
 
     for (const auto& image_id : download_queue) {
-        DeleteImage(image_id);
+        FreeImage(image_id);
     }
 }
 

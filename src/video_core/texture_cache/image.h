@@ -35,6 +35,7 @@ enum ImageFlagBits : u32 {
     Dirty = MaybeCpuDirty | CpuDirty | GpuDirty,
     GpuModified = 1 << 3, ///< Contents have been modified from the GPU
     Registered = 1 << 6,  ///< True when the image is registered
+    PendingRemoval = 1 << 7, ///< The garbage collector is writing the image back before freeing it
 };
 DECLARE_ENUM_FLAG_OPERATORS(ImageFlagBits)
 
