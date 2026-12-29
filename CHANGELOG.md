@@ -17,6 +17,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 - Let Windows handle recoverable access violations on host threads. Crash files now include the
   game version and load address when available, even if the player sends no log.
 
+## 0.4.26 — Borderless full screen by default
+
 - The game opens in borderless full screen instead of a small window. Choose **Windowed** under **Display mode** in the launcher (`-Display windowed`) for a 1280x720 window. **F11** still
   switches while you play.
 
