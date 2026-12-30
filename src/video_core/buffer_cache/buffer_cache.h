@@ -120,6 +120,9 @@ public:
     /// Return true when a region is modified from the GPU
     [[nodiscard]] bool IsRegionGpuModified(VAddr addr, size_t size);
 
+    /// Returns true when the GPU wrote bytes of the range, not only bytes of its pages.
+    [[nodiscard]] bool HasGpuData(VAddr addr, size_t size) const;
+
     /// Mark region as modified from the GPU
     void MarkRegionAsGpuModified(VAddr addr, size_t size);
 
@@ -186,6 +189,7 @@ private:
         ReadbackState state;
         u32 last_fault_frame;
         bool guest_uses_gpu_data;
+        u8 faults_beside_gpu_data;
         u64 snapshot_tick;
     };
 

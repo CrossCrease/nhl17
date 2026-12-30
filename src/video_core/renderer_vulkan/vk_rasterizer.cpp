@@ -1484,14 +1484,22 @@ void Rasterizer::FillBuffer(VAddr address, u32 num_bytes, u32 value, bool is_gds
 }
 
 void Rasterizer::CopyBuffer(VAddr dst, VAddr src, u32 num_bytes, bool dst_gds, bool src_gds) {
-    if (!dst_gds && !buffer_cache.IsRegionGpuModified(dst, num_bytes)) {
-        if (!src_gds && !buffer_cache.IsRegionGpuModified(src, num_bytes) &&
-            !texture_cache.FindImageFromRange(src, num_bytes)) {
-            // Both buffers were not transferred to GPU yet. Can safely copy in host memory.
-            std::memcpy(std::bit_cast<void*>(dst), std::bit_cast<void*>(src), num_bytes);
-            buffer_cache.InvalidateStreamCopies();
-            return;
-        }
+    const bool cpu_source = !dst_gds && !src_gds &&
+                            !buffer_cache.IsRegionGpuModified(src, num_bytes) &&
+                            !texture_cache.FindImageFromRange(src, num_bytes);
+    if (cpu_source && !buffer_cache.IsRegionGpuModified(dst, num_bytes)) {
+        // Both buffers were not transferred to GPU yet. Can safely copy in host memory.
+        std::memcpy(std::bit_cast<void*>(dst), std::bit_cast<void*>(src), num_bytes);
+        buffer_cache.InvalidateStreamCopies();
+        return;
+    }
+    // The destination only shares its pages with GPU data. The guest gets the bytes at once and
+    // the copy below brings the GPU's side of the pages up to date.
+    const bool mirrored =
+        cpu_source && !buffer_cache.HasGpuData(dst, num_bytes) &&
+        memory->TryWriteBacking(std::bit_cast<void*>(dst), std::bit_cast<void*>(src), num_bytes);
+    if (mirrored) {
+        buffer_cache.InvalidateStreamCopies();
     }
     texture_cache.InvalidateMemoryFromGPU(dst, num_bytes);
     const auto* gds_buffer = buffer_cache.GetGdsBuffer();
@@ -1506,9 +1514,11 @@ void Rasterizer::CopyBuffer(VAddr dst, VAddr src, u32 num_bytes, bool dst_gds, b
         if (dst_gds) {
             return {gds_buffer, dst};
         }
-        return buffer_cache.ObtainBuffer(dst, num_bytes,
-                                         VideoCore::ObtainBufferFlags::IsWritten |
-                                             VideoCore::ObtainBufferFlags::IsTexelBuffer);
+        auto flags = VideoCore::ObtainBufferFlags::IsTexelBuffer;
+        if (!mirrored) {
+            flags |= VideoCore::ObtainBufferFlags::IsWritten;
+        }
+        return buffer_cache.ObtainBuffer(dst, num_bytes, flags);
     }();
     const vk::BufferCopy copy = {
         .srcOffset = src_offset,

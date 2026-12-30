@@ -383,6 +383,10 @@ bool BufferCache::IsRegionCpuModified(VAddr addr, size_t size) {
     return memory_tracker->IsRegionCpuModified(addr, size);
 }
 
+bool BufferCache::HasGpuData(VAddr addr, size_t size) const {
+    return gpu_modified_ranges.Intersects(addr, size) || HasLateRanges(addr, size);
+}
+
 bool BufferCache::IsRegionGpuModified(VAddr addr, size_t size) {
     return memory_tracker->IsRegionGpuModified(addr, size) || HasLateRanges(addr, size);
 }
@@ -819,6 +823,7 @@ bool BufferCache::PrepareSnapshotRead(VAddr device_addr, VAddr window_start, VAd
                                                       .state = ReadbackState::Invalid,
                                                       .last_fault_frame = frame,
                                                       .guest_uses_gpu_data = false,
+                                                      .faults_beside_gpu_data = 0,
                                                       .snapshot_tick = 0,
                                                   });
                 readback_free_slots.pop_back();
@@ -898,8 +903,10 @@ bool BufferCache::DeferSnapshotRead(VAddr device_addr, u64 size, bool is_write) 
         const char* value = std::getenv("SHADPS4_LATE_READBACK");
         return !value || value[0] != '0';
     }();
+    static constexpr u8 TrustedFaults = 8;
     const VAddr page_addr = Common::AlignDown(device_addr, BYTES_PER_PAGE);
     u32 slot;
+    bool trusted = false;
     {
         std::scoped_lock lk{readback_mutex};
         const auto it = readback_pages.find(page_addr);
@@ -910,7 +917,16 @@ bool BufferCache::DeferSnapshotRead(VAddr device_addr, u64 size, bool is_write) 
         if (gpu_modified_ranges.Intersects(device_addr, size)) {
             page.guest_uses_gpu_data = true;
         }
-        if (page.guest_uses_gpu_data || !enabled || !is_write) {
+        if (page.guest_uses_gpu_data || !enabled) {
+            return false;
+        }
+        // A page the guest keeps using without touching its GPU bytes is handed back for reads
+        // and for GPU bytes inside CPU data as well.
+        trusted = page.faults_beside_gpu_data == TrustedFaults;
+        if (!trusted) {
+            ++page.faults_beside_gpu_data;
+        }
+        if (!is_write && !trusted) {
             return false;
         }
         if (page.state != ReadbackState::Pending &&
@@ -924,15 +940,15 @@ bool BufferCache::DeferSnapshotRead(VAddr device_addr, u64 size, bool is_write) 
     if (!guest || late_pages.contains(page_addr)) {
         return false;
     }
-    // Only the first or last bytes of a GPU buffer that shares the page with CPU data qualify.
-    // GPU-written fields inside CPU data are likely to be read by the guest.
+    // The first or last bytes of a GPU buffer that shares the page with CPU data qualify at
+    // once. GPU-written fields inside CPU data are likelier to be read by the guest.
     boost::container::small_vector<std::pair<u32, u32>, 2> ranges;
     bool at_edge = true;
     gpu_modified_ranges.ForEachInRange(page_addr, BYTES_PER_PAGE, [&](VAddr start, VAddr end) {
         at_edge &= start == page_addr || end == page_addr + BYTES_PER_PAGE;
         ranges.emplace_back(u32(start - page_addr), u32(end - page_addr));
     });
-    if (!at_edge || ranges.empty()) {
+    if (ranges.empty() || (!at_edge && !trusted)) {
         return false;
     }
     auto& late = late_pages[page_addr];
