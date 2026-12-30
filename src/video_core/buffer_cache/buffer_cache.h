@@ -86,11 +86,6 @@ public:
         return fault_manager->GetFaultBuffer();
     }
 
-    /// Retrieves the stream buffer.
-    [[nodiscard]] StreamBuffer& GetStreamBuffer() noexcept {
-        return stream_buffer;
-    }
-
     /// Returns minimum granularity of a sparse memory bind.
     u32 GetSparsePageShift() const noexcept {
         return block_shift;
@@ -237,7 +232,6 @@ private:
     TextureCache& texture_cache;
     std::unique_ptr<MemoryTracker> memory_tracker;
 
-    StreamBuffer stream_buffer;
     Buffer gds_buffer;
     std::unique_ptr<Buffer> null_index_buffer;
     RangeSet gpu_modified_ranges;

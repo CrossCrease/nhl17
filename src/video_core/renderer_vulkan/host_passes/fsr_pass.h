@@ -3,9 +3,15 @@
 
 #pragma once
 
+#include <memory>
+
 #include "common/types.h"
 #include "video_core/renderer_vulkan/vk_common.h"
 #include "video_core/texture_cache/image.h"
+
+namespace Vulkan {
+class Scheduler;
+}
 
 namespace Vulkan::HostPasses {
 
@@ -17,16 +23,14 @@ public:
         float rcas_attenuation{0.25f};
     };
 
-    void Create(vk::Device device, VmaAllocator allocator, u32 num_images);
+    void Create(vk::Device device, VmaAllocator allocator);
 
-    vk::ImageView Render(vk::CommandBuffer cmdbuf, vk::ImageView input, vk::Extent2D input_size,
-                         vk::Extent2D output_size, Settings settings, bool hdr);
+    vk::ImageView Render(Scheduler& scheduler, vk::CommandBuffer cmdbuf, vk::ImageView input,
+                         vk::Extent2D input_size, vk::Extent2D output_size, Settings settings,
+                         bool hdr);
 
 private:
     struct Img {
-        u8 id{};
-        bool dirty{true};
-
         VideoCore::UniqueImage intermediary_image;
         vk::UniqueImageView intermediary_image_view;
 
@@ -34,11 +38,11 @@ private:
         vk::UniqueImageView output_image_view;
     };
 
-    void ResizeAndInvalidate(u32 width, u32 height);
-    void CreateImages(Img& img) const;
+    void RetireImages(Scheduler& scheduler);
+    void CreateImages(Img& img, bool two_pass) const;
 
     vk::Device device{};
-    u32 num_images{};
+    VmaAllocator allocator{};
 
     vk::UniqueDescriptorSetLayout descriptor_set_layout{};
     vk::UniqueDescriptorSet easu_descriptor_set{};
@@ -49,8 +53,7 @@ private:
     vk::UniquePipeline rcas_pipeline{};
 
     vk::Extent2D cur_size{};
-    u32 cur_image{};
-    std::vector<Img> available_imgs;
+    std::unique_ptr<Img> images;
 };
 
 } // namespace Vulkan::HostPasses

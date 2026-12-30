@@ -66,8 +66,7 @@ TextureCache::TextureCache(const Vulkan::Instance& instance_, Vulkan::Scheduler&
     : instance{instance_}, scheduler{scheduler_}, runtime{runtime_}, liverpool{liverpool_},
       buffer_cache{buffer_cache_}, page_manager{page_manager_}, slot_images{MAX_IMAGES},
       slot_image_views{MAX_IMAGE_VIEWS}, slot_samplers{MAX_SAMPLERS},
-      blit_helper{instance, scheduler},
-      tile_manager{instance, scheduler, runtime, buffer_cache.GetStreamBuffer()},
+      blit_helper{instance, scheduler}, tile_manager{instance, scheduler, runtime},
       readback_linear_images{EmulatorSettings.IsReadbackLinearImagesEnabled()} {
 
     u32 max_samplers = instance.GetMaxSamplerAllocationCount();
@@ -1206,7 +1205,10 @@ void TextureCache::GarbageCollectImages() {
     if (instance.CanReportMemoryUsage()) {
         total_used_memory = instance.GetDeviceMemoryUsage();
     }
-    if (total_used_memory < trigger_gc_memory) {
+    // On large heaps, reclaim cold images that need no readback between pressure passes.
+    constexpr u64 cold_age = 180;
+    const bool trim_cold = total_used_memory < trigger_gc_memory;
+    if (trim_cold && (total_used_memory < 1_GB || gc_tick % 8 != 0 || gc_tick < cold_age)) {
         return;
     }
     bool pressured = false;
@@ -1222,7 +1224,7 @@ void TextureCache::GarbageCollectImages() {
     const auto configure = [&](bool allow_aggressive) {
         pressured = used_memory() >= pressure_gc_memory;
         aggresive = allow_aggressive && used_memory() >= critical_gc_memory;
-        ticks_to_destroy = aggresive ? 160 : pressured ? 80 : 16;
+        ticks_to_destroy = trim_cold ? cold_age : aggresive ? 160 : pressured ? 80 : 16;
         ticks_to_destroy = std::min(ticks_to_destroy, gc_tick);
         num_deletions = aggresive ? 40 : pressured ? 20 : 10;
     };
@@ -1231,6 +1233,9 @@ void TextureCache::GarbageCollectImages() {
             return true;
         }
         if (True(image.flags & ImageFlagBits::PendingRemoval)) {
+            return false;
+        }
+        if (trim_cold && image.HasGpuValidData()) {
             return false;
         }
         // An edge write means the guest reused the memory, so the image is freed without download.

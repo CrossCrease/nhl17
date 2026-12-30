@@ -575,25 +575,35 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
                          EmulatorSettings.GetVblankFrequency() == 120;
     // A missed slot can take one late flip before the next tick. Vblank events stay on the timer.
     bool missed_slot = false;
+    bool delayed_slot = false;
+    std::chrono::steady_clock::time_point earliest_flip{};
     const auto wait_for_vblank = [&](std::chrono::nanoseconds wait) {
         const auto deadline = std::chrono::steady_clock::now() + wait;
         while (true) {
             std::chrono::steady_clock::time_point target{};
             if (!DebugState.IsGuestThreadsPaused()) {
-                // Leave two thirds of a refresh before the next scheduled flip.
-                if (missed_slot &&
-                    (std::chrono::steady_clock::now() >= deadline - vblank_period * 2 / 3 ||
+                const auto check = std::chrono::steady_clock::now();
+                if (missed_slot && !delayed_slot &&
+                    (check >= (match60 ? deadline : deadline - vblank_period * 2 / 3) ||
                      (!recover && main_port.flip_rate.load() != 1) ||
                      (!high_refresh && !CrossCreaseLive::MatchPresentationActive()))) {
                     missed_slot = false;
                 }
                 if (missed_slot && effective_rate == 0) {
-                    if (const auto request = receive_request()) {
+                    if (check < earliest_flip) {
+                        target = earliest_flip;
+                    } else if (const auto request = receive_request()) {
                         missed_slot = false;
                         if (log_frame_stats) {
                             ++sample_recovered_flips;
                         }
                         complete_flip(request);
+                        if (match60) {
+                            // Recover throughout the interval without pairing two flips at a tick.
+                            earliest_flip = check + vblank_period * 5 / 6;
+                        }
+                    } else {
+                        delayed_slot = false;
                     }
                 } else {
                     target = PresentReadyFrames(timing);
@@ -669,7 +679,10 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
             effective_rate = rate;
             LOG_INFO(Lib_VideoOut, "Effective rate={} requested={}", rate, requested_rate);
         }
-        if (vblank_status.count % (effective_rate + 1) == 0) {
+        delayed_slot = match60 && effective_rate == 0 && last_vblank < earliest_flip;
+        if (delayed_slot) {
+            missed_slot = true;
+        } else if (vblank_status.count % (effective_rate + 1) == 0) {
             const auto request = receive_request();
             if (!request) {
                 missed_slot = main_port.is_open && effective_rate == 0 &&

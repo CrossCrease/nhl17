@@ -4,6 +4,14 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- Reduced GPU memory use during loading, play and replays. Temporary image copies now
+  use the space they need and upload buffers grow on demand. Older textures can be
+  reclaimed without downloading them from the GPU.
+- FSR 1 reuses its working image between frames and only allocates a second image
+  when upscaling and sharpening run together.
+- Improved frame pacing during demanding camera cuts at 60 Hz. Late frames have more
+  time to reach the screen and the following frame is spaced out to avoid a double flip.
+
 - Reduced Vulkan memory use by allocating shader address tables only when needed and
   using smaller memory blocks. Resolution and texture quality are unchanged.
 - Fixed invalid Vulkan shader inputs on draws without a fragment shader and passed the window

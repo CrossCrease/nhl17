@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cstring>
 
 #include "common/alignment.h"
 #include "common/assert.h"
@@ -34,6 +35,18 @@ StagingBufferPool::StagingBufferPool(const Instance& instance_, Scheduler& sched
     : instance{instance_}, scheduler{scheduler_} {}
 
 StagingBufferPool::~StagingBufferPool() = default;
+
+vk::DescriptorBufferInfo StagingBufferPool::StreamDescriptor(const void* data, u64 size,
+                                                             u64 alignment) {
+    const auto stream = Request(size, MemoryType::Stream, alignment);
+    if (data) {
+        std::memcpy(stream.mapped, data, size);
+    } else {
+        std::memset(stream.mapped, 0, size);
+    }
+    stream.Flush();
+    return {stream.buffer->Handle(), stream.offset, size};
+}
 
 StagingBufferRef StagingBufferPool::Request(u64 size, MemoryType type, u64 alignment, bool deferred,
                                             bool unsynchronized) {
@@ -187,7 +200,7 @@ void StagingBufferPool::PublishStats() const {
         return;
     }
     static constexpr std::array<const char*, NUM_TYPES> names = {"DeviceLocal", "HostUncached",
-                                                                 "HostCached"};
+                                                                 "HostCached", "Stream"};
     GpuMemoryGroup group{.name = "Staging"};
     for (size_t i = 0; i < NUM_TYPES; ++i) {
         u64 bytes = 0;
