@@ -1031,6 +1031,10 @@ vk::Sampler TextureCache::GetSampler(const AmdGpu::Sampler& sharp,
                                      const bool is_depth) {
     // Compare and plain uses of one S# need separate samplers.
     const u64 hash = HashCombine(XXH3_64bits(&sharp, sizeof(sharp)), is_depth);
+    auto& recent = recent_samplers[hash % recent_samplers.size()];
+    if (recent.handle && recent.hash == hash) {
+        return recent.handle;
+    }
     const auto [it, new_sampler] = samplers.try_emplace(hash);
     if (new_sampler) {
         it->second = slot_samplers.Insert(instance, sharp, border_color_base, is_depth);
@@ -1041,10 +1045,12 @@ vk::Sampler TextureCache::GetSampler(const AmdGpu::Sampler& sharp,
 
     Sampler& sampler = slot_samplers[it->second];
     sampler_lru_cache.Touch(sampler, gc_tick);
+    recent = {hash, sampler.Handle()};
     return sampler.Handle();
 }
 
 void TextureCache::RegisterImage(ImageId image_id) {
+    ++mapping_generation;
     Image& image = slot_images[image_id];
     ASSERT_MSG(False(image.flags & ImageFlagBits::Registered),
                "Trying to register an already registered image");
@@ -1064,6 +1070,7 @@ void TextureCache::RegisterImage(ImageId image_id) {
 }
 
 void TextureCache::UnregisterImage(ImageId image_id) {
+    ++mapping_generation;
     Image& image = slot_images[image_id];
     ASSERT_MSG(True(image.flags & ImageFlagBits::Registered),
                "Trying to unregister an already unregistered image");
@@ -1369,6 +1376,7 @@ void TextureCache::GarbageCollectSamplers() {
 
 void TextureCache::RunGarbageCollector() {
     GarbageCollectImages();
+    recent_samplers.fill({});
     GarbageCollectSamplers();
     ++gc_tick;
 }

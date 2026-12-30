@@ -160,6 +160,8 @@ private:
         bool array{};
         bool storage{};
         VideoCore::ImageViewInfo view{};
+        VideoCore::ImageId sampled_image{};
+        u64 mapping_generation{};
     };
     std::vector<TextureKey> texture_keys;
     std::vector<ImageBinding> image_bindings;

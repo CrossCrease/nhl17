@@ -4,6 +4,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- Reduced CPU work on busy arena and celebration shots by reusing graphics lookups and simplifying buffer tracking. Late gameplay frames can recover within the refresh interval.
+- Added frame-time percentiles and counts of frames over budget to performance diagnostics.
 - Both FSR modes now smooth jersey outlines at all output resolutions, including 1080p and smaller windows. The filter preserves more contrast in thin lettering.
 - Reduced GPU memory use during loading, play and replays. Temporary image copies now
   use the space they need and upload buffers grow on demand. Older textures can be

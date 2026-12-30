@@ -500,7 +500,7 @@ public:
     void Wait(u64 tick);
 
     /// Attempts to execute operations whose tick the GPU has caught up with.
-    void PopPendingOperations();
+    void PopPendingOperations(bool from_draw = false);
 
     /// Starts a new rendering scope with provided state.
     void BeginRendering(const RenderState& new_state);
@@ -599,6 +599,27 @@ public:
         ASSERT_MSG(ptr, "Recording data does not fit; call Reserve first");
         std::memcpy(ptr, data, sizeof(T) * count);
         return static_cast<const T*>(ptr);
+    }
+
+    const void* StreamDescriptors(std::span<const vk::DescriptorBufferInfo> buffers,
+                                  std::span<const vk::DescriptorImageInfo> images) {
+        const size_t size = buffers.size_bytes() + images.size_bytes();
+        std::byte* data;
+        if (IsThreaded()) {
+            Reserve(size);
+            data = static_cast<std::byte*>(chunk->Allocate(size, alignof(vk::DeviceSize)));
+        } else {
+            direct_descriptors.resize(size);
+            data = direct_descriptors.data();
+        }
+        ASSERT(data);
+        if (!buffers.empty()) {
+            std::memcpy(data, buffers.data(), buffers.size_bytes());
+        }
+        if (!images.empty()) {
+            std::memcpy(data + buffers.size_bytes(), images.data(), images.size_bytes());
+        }
+        return data;
     }
 
     /// Waits until the recording thread has recorded everything passed to Record().
@@ -713,6 +734,8 @@ private:
         Common::UniqueFunction<void> callback;
         u64 gpu_tick;
     };
+    std::vector<std::byte> direct_descriptors;
+    u32 draws_until_refresh{};
     std::queue<PendingOp> pending_ops;
     std::recursive_mutex pending_ops_mutex;
     std::queue<PendingOp> priority_pending_ops;

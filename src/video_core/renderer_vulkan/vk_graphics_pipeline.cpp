@@ -41,7 +41,7 @@ GraphicsPipeline::GraphicsPipeline(
 
     const vk::Device device = instance.GetDevice();
     std::ranges::copy(infos, stages.begin());
-    BuildDescSetLayout(preloading);
+    const auto layout_bindings = BuildDescSetLayout(preloading);
     const auto debug_str = GetDebugString();
 
     const vk::PushConstantRange push_constants = {
@@ -61,6 +61,43 @@ GraphicsPipeline::GraphicsPipeline(
     ASSERT_MSG(layout_result == vk::Result::eSuccess,
                "Failed to create graphics pipeline layout: {}", vk::to_string(layout_result));
     pipeline_layout = std::move(layout);
+
+    if (uses_push_descriptors && descriptor_count != 0) {
+        boost::container::small_vector<vk::DescriptorUpdateTemplateEntry, 32> entries;
+        size_t buffer_offset = 0;
+        size_t image_offset = 0;
+        for (const auto& binding : layout_bindings) {
+            if (binding.descriptorType == vk::DescriptorType::eStorageBuffer) {
+                image_offset += sizeof(vk::DescriptorBufferInfo) * binding.descriptorCount;
+            }
+        }
+        for (const auto& binding : layout_bindings) {
+            const bool buffer = binding.descriptorType == vk::DescriptorType::eStorageBuffer;
+            auto& offset = buffer ? buffer_offset : image_offset;
+            const size_t stride = buffer ? sizeof(vk::DescriptorBufferInfo)
+                                         : sizeof(vk::DescriptorImageInfo);
+            entries.push_back({
+                .dstBinding = binding.binding,
+                .descriptorCount = binding.descriptorCount,
+                .descriptorType = binding.descriptorType,
+                .offset = offset,
+                .stride = stride,
+            });
+            offset += stride * binding.descriptorCount;
+        }
+        const vk::DescriptorUpdateTemplateCreateInfo template_info{
+            .descriptorUpdateEntryCount = static_cast<u32>(entries.size()),
+            .pDescriptorUpdateEntries = entries.data(),
+            .templateType = vk::DescriptorUpdateTemplateType::ePushDescriptors,
+            .pipelineBindPoint = vk::PipelineBindPoint::eGraphics,
+            .pipelineLayout = *pipeline_layout,
+            .set = 0,
+        };
+        auto [result, update] = device.createDescriptorUpdateTemplateUnique(template_info);
+        if (result == vk::Result::eSuccess) {
+            push_template = std::move(update);
+        }
+    }
     SetObjectName(device, *pipeline_layout, "Graphics PipelineLayout {}", debug_str);
 
     if (!preloading) {
@@ -481,8 +518,8 @@ template void GraphicsPipeline::GetVertexInputs(
     VertexInputs<vk::VertexInputBindingDivisorDescriptionEXT>& divisors,
     VertexInputs<AmdGpu::Buffer>& guest_buffers, u32 step_rate_0, u32 step_rate_1) const;
 
-void GraphicsPipeline::BuildDescSetLayout(bool preloading) {
-    boost::container::small_vector<vk::DescriptorSetLayoutBinding, 32> bindings;
+GraphicsPipeline::LayoutBindings GraphicsPipeline::BuildDescSetLayout(bool preloading) {
+    LayoutBindings bindings;
     u32 binding{};
 
     for (const auto* stage : stages) {
@@ -536,6 +573,7 @@ void GraphicsPipeline::BuildDescSetLayout(bool preloading) {
     ASSERT_MSG(layout_result == vk::Result::eSuccess,
                "Failed to create graphics descriptor set layout: {}", vk::to_string(layout_result));
     desc_layout = std::move(layout);
+    return bindings;
 }
 
 } // namespace Vulkan

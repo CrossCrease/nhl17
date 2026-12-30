@@ -220,7 +220,7 @@ void Scheduler::Wait(u64 tick) {
     work_semaphore.Wait(tick);
 }
 
-void Scheduler::PopPendingOperations() {
+void Scheduler::PopPendingOperations(bool from_draw) {
     std::unique_lock lk(pending_ops_mutex);
     // This runs before every draw and dispatch. Ask the driver for the GPU's progress only when
     // an operation is waiting for it: the query is a kernel call on some drivers and goes
@@ -234,7 +234,12 @@ void Scheduler::PopPendingOperations() {
             // Waits for work that has not been submitted yet; the GPU cannot have finished it.
             return;
         }
+        if (from_draw && draws_until_refresh != 0) {
+            --draws_until_refresh;
+            return;
+        }
         work_semaphore.Refresh();
+        draws_until_refresh = from_draw ? 15 : 0;
     }
     while (!pending_ops.empty() && work_semaphore.IsFree(pending_ops.front().gpu_tick)) {
         pending_ops.front().callback();

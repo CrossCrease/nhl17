@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <limits>
+#include <vector>
 #include "common/assert.h"
 #include "common/debug.h"
 #include "common/input_latency.h"
@@ -487,6 +488,11 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
     u32 sample_recovered_flips = 0;
     std::chrono::nanoseconds sample_paced_lateness{};
     u32 sample_late_frames = 0;
+    u32 sample_overruns = 0;
+    std::vector<double> intervals;
+    if (log_frame_stats) {
+        intervals.reserve(128);
+    }
     double worst_wakeup_ms = 0.0;
     double worst_present_ms = 0.0;
 
@@ -525,6 +531,8 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
                                              vblank_period * (effective_rate + 1))
                                              .count();
                 sample_late_frames += frame_ms > target_ms * 1.5;
+                sample_overruns += frame_ms > target_ms + 1.0;
+                intervals.push_back(frame_ms);
                 if (sample_ms >= 1000.0) {
                     static Vulkan::Scheduler::RecordingStats last_recording{};
                     const auto recording = presenter->GetRecordingStats();
@@ -533,6 +541,8 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
                         recording.commands - last_recording.commands;
                     const u64 direct_recordings = recording.direct - last_recording.direct;
                     last_recording = recording;
+                    const auto p95 = intervals.begin() + (intervals.size() * 95 - 1) / 100;
+                    std::nth_element(intervals.begin(), p95, intervals.end());
                     LOG_INFO(
                         Lib_VideoOut,
                         "Frame stats: frames={} elapsed_ms={:.3f} fps={:.2f} "
@@ -540,7 +550,8 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
                         "late_frames={} empty_slots={} wakeup_max_ms={:.3f} "
                         "present_max_ms={:.3f} recording_syncs={} recorded_commands={} "
                         "direct_recordings={} timer_waits={} long_paced_waits={} "
-                        "paced_wakes={} paced_late_us={} requested_rate={} recovered_flips={}",
+                        "paced_wakes={} paced_late_us={} requested_rate={} recovered_flips={} "
+                        "p95_ms={:.3f} over_target_1ms={}",
                         sample_frames, sample_ms, sample_frames * 1000.0 / sample_ms,
                         shortest_ms, longest_ms,
                         std::chrono::duration<double, std::milli>(now.time_since_epoch())
@@ -551,7 +562,9 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
                         sample_long_paced_waits, sample_paced_wakes,
                         std::chrono::duration_cast<std::chrono::microseconds>(sample_paced_lateness)
                             .count(),
-                        requested_rate, sample_recovered_flips);
+                        requested_rate, sample_recovered_flips, *p95, sample_overruns);
+                    intervals.clear();
+                    sample_overruns = 0;
                     sample_ms = 0.0;
                     shortest_ms = std::numeric_limits<double>::max();
                     longest_ms = 0.0;
@@ -585,7 +598,7 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
                 const auto check = std::chrono::steady_clock::now();
                 if (missed_slot && !delayed_slot &&
                     (check >= (match60 ? deadline : deadline - vblank_period * 2 / 3) ||
-                     (!recover && main_port.flip_rate.load() != 1) ||
+                     (!match60 && !recover && main_port.flip_rate.load() != 1) ||
                      (!high_refresh && !CrossCreaseLive::MatchPresentationActive()))) {
                     missed_slot = false;
                 }
@@ -686,7 +699,8 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
             const auto request = receive_request();
             if (!request) {
                 missed_slot = main_port.is_open && effective_rate == 0 &&
-                              (recover || requested_rate == 1);
+                              (recover || requested_rate == 1 ||
+                               (match60 && CrossCreaseLive::MatchPresentationActive()));
                 if (log_frame_stats && last_flip != std::chrono::steady_clock::time_point{}) {
                     ++sample_empty_slots;
                 }

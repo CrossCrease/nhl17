@@ -92,7 +92,52 @@ private:
     struct BufferBarriers {
         const VideoCore::Buffer* handle;
         using AccessList = IntervalList<Interval>;
-        AccessList read_ranges;
+        struct ReadRanges {
+            static constexpr size_t MaxPending = 4096;
+            std::vector<Interval> ranges;
+            AccessList overflow;
+            Interval bounds{~0ULL, 0};
+
+            void Add(Interval range) {
+                if (range.start >= range.end) {
+                    return;
+                }
+                bounds.start = std::min(bounds.start, range.start);
+                bounds.end = std::max(bounds.end, range.end);
+                if (!ranges.empty()) {
+                    auto& last = ranges.back();
+                    if (range.start <= last.end && range.end >= last.start) {
+                        last.start = std::min(last.start, range.start);
+                        last.end = std::max(last.end, range.end);
+                        return;
+                    }
+                }
+                if (ranges.size() < MaxPending) {
+                    ranges.push_back(range);
+                } else {
+                    overflow.Add(range);
+                }
+            }
+
+            bool Overlaps(u64 start, u64 end) const {
+                if (end <= bounds.start || start >= bounds.end || start >= end) {
+                    return false;
+                }
+                if (overflow.Overlaps(start, end)) {
+                    return true;
+                }
+                return std::ranges::any_of(ranges, [=](Interval range) {
+                    return range.start < end && start < range.end;
+                });
+            }
+
+            void Clear() {
+                ranges.clear();
+                overflow.Clear();
+                bounds = {~0ULL, 0};
+            }
+        };
+        ReadRanges read_ranges;
         AccessList write_ranges;
     };
     BufferBarriers* resource{};

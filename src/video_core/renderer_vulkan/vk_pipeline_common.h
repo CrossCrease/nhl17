@@ -62,7 +62,11 @@ public:
     }
 
     using DescriptorWrites = std::vector<vk::WriteDescriptorSet>;
-    void BindResources(DescriptorWrites& set_writes, const Shader::PushData& push_data) const;
+    bool UsesPushTemplate() const;
+
+    void BindResources(DescriptorWrites& set_writes, const Shader::PushData& push_data,
+                       std::span<const vk::DescriptorBufferInfo> buffers,
+                       std::span<const vk::DescriptorImageInfo> images) const;
 
 private:
     void PushDescriptors(vk::PipelineBindPoint bind_point, vk::PipelineLayout layout,
@@ -80,6 +84,7 @@ protected:
     vk::UniquePipeline pipeline;
     vk::UniquePipelineLayout pipeline_layout;
     vk::UniqueDescriptorSetLayout desc_layout;
+    vk::UniqueDescriptorUpdateTemplate push_template;
     std::array<const Shader::Info*, Shader::MaxStageTypes> stages{};
     u32 descriptor_count{};
     bool uses_push_descriptors{};
