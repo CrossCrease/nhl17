@@ -4,6 +4,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+## 0.4.27 — Smoother goal celebrations and replays, lower GPU memory use
+
 - Removed most of the remaining stutter at camera cuts. The first time a game thread touches memory next to data the GPU produced, the runtime no longer stops its GPU command thread to download that data.
 - Textures of goal celebrations and replays stay loaded between goals, so the camera cut no longer reloads 150 to 245 MB of textures in one frame. Peak GPU memory stays below 2 GB.
 - Fewer short stutters at the camera cut into goal celebrations and replays. Game threads no longer wait for the GPU on memory pages where the game only uses the data next to a small GPU-written value.
