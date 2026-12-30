@@ -4,7 +4,7 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
-- Smoothed jagged edges on jersey lettering and numbers when FSR 1 enlarges the picture above 1080p. Fine lettering can look slightly softer.
+- Both FSR modes now smooth jersey outlines at all output resolutions, including 1080p and smaller windows. The filter preserves more contrast in thin lettering.
 - Reduced GPU memory use during loading, play and replays. Temporary image copies now
   use the space they need and upload buffers grow on demand. Older textures can be
   reclaimed without downloading them from the GPU.

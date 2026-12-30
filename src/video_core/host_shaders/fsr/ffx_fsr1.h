@@ -591,12 +591,7 @@ A_STATIC void FsrEasuConOffset(
   AH1 aW=pW.x+pW.y;
 //------------------------------------------------------------------------------------------------------------------------------
   // Slightly different for FP16 version due to combined min and max.
-  pix=min(AH3(bothR.y,bothG.y,bothB.y),max(-AH3(bothR.x,bothG.x,bothB.x),aC*AH3_(ARcpH1(aW))));
-#ifdef CROSSCREASE_EDGE_FILTER
-  pix=SmoothEdge(pix,dir,fp+pp,AF2_AU2(con1.xy),
-                 -AH3(bothR.x,bothG.x,bothB.x),AH3(bothR.y,bothG.y,bothB.y));
-#endif
-}
+  pix=min(AH3(bothR.y,bothG.y,bothB.y),max(-AH3(bothR.x,bothG.x,bothB.x),aC*AH3_(ARcpH1(aW))));}
 #endif
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
