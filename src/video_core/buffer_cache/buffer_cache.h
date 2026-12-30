@@ -195,6 +195,10 @@ private:
 
     void NoteGpuWrite(VAddr device_addr, u64 size);
 
+    /// Makes a page with GPU data a readback page and returns true if it was none. With copy_now
+    /// the next submission copies it: every GPU write to the page must be recorded by then.
+    bool AdoptReadbackPage(VAddr page_addr, bool copy_now);
+
     /// Pages picked to serve a guest read or write fault from snapshots.
     struct SnapshotRead {
         struct Page {

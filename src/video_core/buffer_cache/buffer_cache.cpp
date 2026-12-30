@@ -211,7 +211,8 @@ void BufferCache::ReadMemory(VAddr device_addr, u64 size, bool is_write, bool as
                     // Another fault served the page while this one was queued.
                     SettleLatePage(device_addr, size);
                     served = true;
-                } else if (DeferSnapshotRead(device_addr, size, is_write)) {
+                } else if (AdoptReadbackPage(page_addr, true);
+                           DeferSnapshotRead(device_addr, size, is_write)) {
                     served = true;
                 } else {
                     const Buffer* arena{};
@@ -786,11 +787,49 @@ void BufferCache::RecordReadbackSnapshots() {
     num_readback_pages.store(readback_pages.size(), std::memory_order_relaxed);
 }
 
-bool BufferCache::PrepareSnapshotRead(VAddr device_addr, VAddr window_start, VAddr window_end,
-                                      SnapshotRead& read) {
+bool BufferCache::AdoptReadbackPage(VAddr page_addr, bool copy_now) {
     // Up to this many pages (16 MiB of host memory) are kept as readback pages.
     static constexpr u32 ReadbackSlots = 4096;
+    std::scoped_lock lk{readback_mutex};
+    if (readback_pages.contains(page_addr)) {
+        return false;
+    }
+    if (!readback_snapshots) {
+        readback_snapshots =
+            std::make_unique<Buffer>(instance, 0, u64(ReadbackSlots) * BYTES_PER_PAGE,
+                                     MemoryType::HostCached, "ReadbackSnapshots");
+        for (u32 slot = ReadbackSlots; slot > 0; --slot) {
+            readback_free_slots.push_back(slot - 1);
+        }
+    }
+    if (readback_free_slots.empty()) {
+        return false;
+    }
+    readback_pages.emplace(page_addr,
+                           ReadbackPage{
+                               .slot = readback_free_slots.back(),
+                               .state = copy_now ? ReadbackState::Pending : ReadbackState::Invalid,
+                               .last_fault_frame = memory_tracker->CurrentFrame(),
+                               .guest_uses_gpu_data = false,
+                               .faults_beside_gpu_data = 0,
+                               .snapshot_tick = 0,
+                           });
+    readback_free_slots.pop_back();
+    if (copy_now) {
+        readback_pending.push_back(page_addr);
+    }
+    num_readback_pages.store(readback_pages.size(), std::memory_order_relaxed);
+    return true;
+}
+
+bool BufferCache::PrepareSnapshotRead(VAddr device_addr, VAddr window_start, VAddr window_end,
+                                      SnapshotRead& read) {
     const VAddr page_addr = Common::AlignDown(device_addr, BYTES_PER_PAGE);
+    if (AdoptReadbackPage(page_addr, false)) {
+        // First readback of this page: take the exact path and copy the page from now on.
+        PERFORMANCE_SCOPE("ReadbackMissNew");
+        return false;
+    }
     bool pending = false;
     {
         std::scoped_lock lk{readback_mutex};
@@ -807,28 +846,6 @@ bool BufferCache::PrepareSnapshotRead(VAddr device_addr, VAddr window_start, VAd
         const u32 frame = memory_tracker->CurrentFrame();
         auto it = readback_pages.find(page_addr);
         if (it == readback_pages.end()) {
-            // First readback of this page: take the exact path and copy the page from now on.
-            PERFORMANCE_SCOPE("ReadbackMissNew");
-            if (!readback_snapshots) {
-                readback_snapshots = std::make_unique<Buffer>(
-                    instance, 0, u64(ReadbackSlots) * BYTES_PER_PAGE, MemoryType::HostCached,
-                    "ReadbackSnapshots");
-                for (u32 slot = ReadbackSlots; slot > 0; --slot) {
-                    readback_free_slots.push_back(slot - 1);
-                }
-            }
-            if (!readback_free_slots.empty()) {
-                readback_pages.emplace(page_addr, ReadbackPage{
-                                                      .slot = readback_free_slots.back(),
-                                                      .state = ReadbackState::Invalid,
-                                                      .last_fault_frame = frame,
-                                                      .guest_uses_gpu_data = false,
-                                                      .faults_beside_gpu_data = 0,
-                                                      .snapshot_tick = 0,
-                                                  });
-                readback_free_slots.pop_back();
-                num_readback_pages.store(readback_pages.size(), std::memory_order_relaxed);
-            }
             return false;
         }
         it->second.last_fault_frame = frame;
