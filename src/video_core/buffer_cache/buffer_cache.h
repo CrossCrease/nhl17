@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <deque>
 #include <map>
@@ -275,6 +276,7 @@ private:
         }
     };
     IntervalList<Backing> resident_ranges;
+    std::array<Interval, 256> recent_resident_ranges{};
 
     u32 arena_memory_type_index{};
     u32 block_size{};

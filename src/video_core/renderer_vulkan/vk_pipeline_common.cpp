@@ -31,19 +31,19 @@ void Pipeline::BindResources(DescriptorWrites& set_writes, const Shader::PushDat
     const vk::PipelineLayout layout = *pipeline_layout;
 
     const auto stage_flags = IsCompute() ? vk::ShaderStageFlagBits::eCompute : AllGraphicsStageBits;
-    scheduler.Record([layout, stage_flags, push_data](vk::CommandBuffer cmdbuf) {
-        cmdbuf.pushConstants(layout, stage_flags, 0u, sizeof(push_data), &push_data);
-    });
-
     if (push_template && set_writes.empty()) {
         ASSERT(buffers.size() + images.size() == descriptor_count);
         const auto update = *push_template;
         const auto* data = scheduler.StreamDescriptors(buffers, images);
-        scheduler.Record([layout, update, data](vk::CommandBuffer cmdbuf) {
+        scheduler.Record([layout, stage_flags, push_data, update, data](vk::CommandBuffer cmdbuf) {
+            cmdbuf.pushConstants(layout, stage_flags, 0u, sizeof(push_data), &push_data);
             cmdbuf.pushDescriptorSetWithTemplateKHR(update, layout, 0, data);
         });
         return;
     }
+    scheduler.Record([layout, stage_flags, push_data](vk::CommandBuffer cmdbuf) {
+        cmdbuf.pushConstants(layout, stage_flags, 0u, sizeof(push_data), &push_data);
+    });
 
     // Bind descriptor set.
     if (set_writes.empty()) {

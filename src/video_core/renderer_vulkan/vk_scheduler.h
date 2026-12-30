@@ -677,6 +677,7 @@ public:
     void DeferOperation(Common::UniqueFunction<void>&& func) {
         std::unique_lock lk(pending_ops_mutex);
         pending_ops.emplace(std::move(func), CurrentTick());
+        has_pending_ops.store(true, std::memory_order_release);
     }
 
     /// Defers an operation until the gpu has reached the current cpu tick.
@@ -736,6 +737,7 @@ private:
     };
     std::vector<std::byte> direct_descriptors;
     u32 draws_until_refresh{};
+    std::atomic<bool> has_pending_ops{};
     std::queue<PendingOp> pending_ops;
     std::recursive_mutex pending_ops_mutex;
     std::queue<PendingOp> priority_pending_ops;

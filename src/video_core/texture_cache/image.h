@@ -171,6 +171,7 @@ public:
     u64* memory_usage_counter{};
     u64 image_uid{};
     u64 lru_id{};
+    u64 registered_tick{};
     u64 tick_accessed_last{};
     u64 cpu_hash{};
     u64 gpu_hash{};

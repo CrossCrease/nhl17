@@ -135,6 +135,10 @@ public:
     /// Retrieves the image handle of the image with the provided attributes.
     [[nodiscard]] ImageId FindImage(ImageDesc& desc, bool exact_fmt = false);
 
+    void TouchImage(Image& image) {
+        image_lru_cache.Touch(image, gc_tick);
+    }
+
     u64 MappingGeneration() const {
         return mapping_generation;
     }
@@ -392,9 +396,6 @@ private:
     /// Removes the image and any views/surface metas that reference it.
     void DeleteImage(ImageId image_id);
 
-    /// Touch the image in the LRU cache.
-    void TouchImage(Image& image);
-
     /// Removes image from the cache and schedules it for deletion.
     void FreeImage(ImageId image_id) {
         {
@@ -436,6 +437,11 @@ private:
     u64 trigger_gc_samplers = 0;
     u64 pressure_gc_samplers = 0;
     u64 critical_gc_samplers = 0;
+    bool log_uploads{};
+    u64 upload_bytes{};
+    u64 upload_count{};
+    u64 fresh_upload_count{};
+    u64 trimmed_images{};
     u64 gc_tick = 0;
     u64 mapping_generation = 1;
     Common::LRUCache<Image> image_lru_cache;

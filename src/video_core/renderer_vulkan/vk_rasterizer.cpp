@@ -115,6 +115,14 @@ void Rasterizer::PrepareRenderState(const GraphicsPipeline* pipeline) {
         LOG_WARNING(Render_Vulkan, "Color buffers require gamma correction");
     }
 
+    const auto exact_target = [&](const ImageBinding& target) {
+        const auto& actual = texture_cache.GetImage(target.image_id).info;
+        const auto& requested = target.desc.info;
+        return actual.guest_address == requested.guest_address &&
+               actual.guest_size == requested.guest_size && actual.size == requested.size &&
+               actual.type == requested.type && actual.pixel_format == requested.pixel_format &&
+               actual.resources.Contains(requested.resources);
+    };
     const bool skip_cb_binding =
         regs.color_control.mode == AmdGpu::ColorControl::OperationMode::Disable;
     for (s32 cb = 0; cb < std::bit_width(key.mrt_mask); ++cb) {
@@ -126,8 +134,19 @@ void Rasterizer::PrepareRenderState(const GraphicsPipeline* pipeline) {
             continue;
         }
         const auto& hint = liverpool->last_cb_extent[cb];
-        std::construct_at(&desc, col_buf, hint);
-        image_id = bound_images.emplace_back(texture_cache.FindImage(desc));
+        auto& cached = color_keys[cb];
+        const auto generation = texture_cache.MappingGeneration();
+        if (!image_id || cached.generation != generation || cached.hint.raw != hint.raw ||
+            std::memcmp(&cached.buffer, &col_buf, sizeof(col_buf)) != 0) {
+            std::construct_at(&desc, col_buf, hint);
+            image_id = texture_cache.FindImage(desc);
+            cached = {col_buf, hint, exact_target(cb_descs[cb]) ? generation : 0};
+        } else {
+            auto& target = texture_cache.GetImage(image_id);
+            target.tick_accessed_last = scheduler.CurrentTick();
+            texture_cache.TouchImage(target);
+        }
+        bound_images.emplace_back(image_id);
         auto& image = texture_cache.GetImage(image_id);
         image.binding.is_target = 1u;
     }
@@ -137,9 +156,24 @@ void Rasterizer::PrepareRenderState(const GraphicsPipeline* pipeline) {
         const auto htile_address = regs.depth_htile_data_base.GetAddress();
         const auto& hint = liverpool->last_db_extent;
         auto& [image_id, desc] = db_desc;
-        std::construct_at(&desc, regs.depth_buffer, regs.depth_view, regs.depth_control,
-                          htile_address, hint);
-        image_id = bound_images.emplace_back(texture_cache.FindImage(desc));
+        const auto generation = texture_cache.MappingGeneration();
+        if (!image_id || depth_key.generation != generation || depth_key.hint.raw != hint.raw ||
+            depth_key.htile != htile_address ||
+            std::memcmp(&depth_key.buffer, &regs.depth_buffer, sizeof(regs.depth_buffer)) != 0 ||
+            std::memcmp(&depth_key.view, &regs.depth_view, sizeof(regs.depth_view)) != 0 ||
+            std::memcmp(&depth_key.control, &regs.depth_control, sizeof(regs.depth_control)) != 0) {
+            std::construct_at(&desc, regs.depth_buffer, regs.depth_view, regs.depth_control,
+                              htile_address, hint);
+            image_id = texture_cache.FindImage(desc);
+            depth_key = {regs.depth_buffer,  regs.depth_view,
+                         regs.depth_control, hint,
+                         htile_address,      exact_target(db_desc) ? generation : 0};
+        } else {
+            auto& target = texture_cache.GetImage(image_id);
+            target.tick_accessed_last = scheduler.CurrentTick();
+            texture_cache.TouchImage(target);
+        }
+        bound_images.emplace_back(image_id);
         auto& image = texture_cache.GetImage(image_id);
         image.binding.is_target = 1u;
     } else {
@@ -522,30 +556,43 @@ void Rasterizer::BindGraphicsPipeline(const GraphicsPipeline* pipeline) {
 
 void Rasterizer::BindVertexBuffers(const GraphicsPipeline* pipeline) {
     const auto& regs = liverpool->regs;
-    VertexInputs<vk::VertexInputAttributeDescription2EXT> attributes;
-    VertexInputs<vk::VertexInputBindingDescription2EXT> bindings;
-    VertexInputs<vk::VertexInputBindingDivisorDescriptionEXT> divisors;
+    const auto& fetch = pipeline->GetFetchShader();
+    const u32 generation = scheduler.GetDynamicState().Generation();
+    const bool dynamic = instance.IsVertexInputDynamicState();
     VertexInputs<AmdGpu::Buffer> guest_buffers;
-    pipeline->GetVertexInputs(attributes, bindings, divisors, guest_buffers,
-                              regs.vgt_instance_step_rate_0, regs.vgt_instance_step_rate_1);
-
-    if (instance.IsVertexInputDynamicState()) {
-        // Update current vertex inputs, unless the previous draw already set the same ones.
-        const u32 generation = scheduler.GetDynamicState().Generation();
-        if (bound_vertex_input_generation != generation ||
-            !std::ranges::equal(bound_vertex_bindings, bindings) ||
-            !std::ranges::equal(bound_vertex_attributes, attributes)) {
-            scheduler.Record([bindings, attributes](vk::CommandBuffer cmdbuf) {
-                cmdbuf.setVertexInputEXT(bindings, attributes);
-            });
-            bound_vertex_bindings = bindings;
-            bound_vertex_attributes = attributes;
-            bound_vertex_input_generation = generation;
+    VertexInputs<VertexLayout> layout;
+    if (!fetch.Empty() && !fetch.attributes.empty()) {
+        const auto& vs = pipeline->GetStage(Shader::SwStage::Vertex);
+        for (const auto& attr : fetch.attributes) {
+            const auto buffer = attr.GetSharp(vs);
+            guest_buffers.emplace_back(buffer);
+            if (dynamic) {
+                layout.push_back({buffer.GetStride(), buffer.data_format, buffer.num_format,
+                                  static_cast<u32>(attr.GetStepRate())});
+            }
         }
     }
 
-    if (bindings.empty()) {
-        // If there are no bindings, there is nothing further to do.
+    if (dynamic &&
+        (bound_vertex_input_generation != generation ||
+         bound_step_rate_0 != regs.vgt_instance_step_rate_0 ||
+         bound_step_rate_1 != regs.vgt_instance_step_rate_1 || bound_vertex_layout != layout)) {
+        VertexInputs<vk::VertexInputAttributeDescription2EXT> attributes;
+        VertexInputs<vk::VertexInputBindingDescription2EXT> bindings;
+        VertexInputs<vk::VertexInputBindingDivisorDescriptionEXT> divisors;
+        guest_buffers.clear();
+        pipeline->GetVertexInputs(attributes, bindings, divisors, guest_buffers,
+                                  regs.vgt_instance_step_rate_0, regs.vgt_instance_step_rate_1);
+        scheduler.Record([bindings, attributes](vk::CommandBuffer cmdbuf) {
+            cmdbuf.setVertexInputEXT(bindings, attributes);
+        });
+        bound_vertex_layout = layout;
+        bound_step_rate_0 = regs.vgt_instance_step_rate_0;
+        bound_step_rate_1 = regs.vgt_instance_step_rate_1;
+        bound_vertex_input_generation = generation;
+    }
+
+    if (guest_buffers.empty()) {
         return;
     }
 
@@ -593,9 +640,12 @@ void Rasterizer::BindVertexBuffers(const GraphicsPipeline* pipeline) {
     for (auto& range : ranges_merged) {
         const u64 size = memory->ClampRangeSize(range.base_address, range.GetSize());
         std::tie(range.buffer, range.offset) = buffer_cache.ObtainBuffer(range.base_address, size);
-        needs_barrier |= runtime.IsBufferAccessed(range.buffer, range.offset, size);
-        bound_buffers.emplace_back(range.buffer, range.offset, size,
-                                   vk::AccessFlagBits2::eVertexAttributeRead);
+        // ObtainBuffer's stream slices are host-written, read-only and retired by the ring.
+        if (range.buffer->mem_type != VideoCore::MemoryType::Stream) {
+            needs_barrier |= runtime.IsBufferAccessed(range.buffer, range.offset, size);
+            bound_buffers.emplace_back(range.buffer, range.offset, size,
+                                       vk::AccessFlagBits2::eVertexAttributeRead);
+        }
     }
 
     // Bind vertex buffers
@@ -662,9 +712,11 @@ void Rasterizer::BindIndexBuffer(u32 index_offset, bool is_indirect) {
     u64 buffer_offset{};
     if (index_buffer_size != 0) {
         const auto [buffer, offset] = buffer_cache.ObtainBuffer(index_address, index_buffer_size);
-        needs_barrier |= runtime.IsBufferAccessed(buffer, offset, index_buffer_size);
-        bound_buffers.emplace_back(buffer, offset, index_buffer_size,
-                                   vk::AccessFlagBits2::eIndexRead);
+        if (buffer->mem_type != VideoCore::MemoryType::Stream) {
+            needs_barrier |= runtime.IsBufferAccessed(buffer, offset, index_buffer_size);
+            bound_buffers.emplace_back(buffer, offset, index_buffer_size,
+                                       vk::AccessFlagBits2::eIndexRead);
+        }
         index_buffer = buffer->Handle();
         buffer_offset = offset;
     } else if (!instance.IsMaintenance6Supported()) {
@@ -927,7 +979,7 @@ void Rasterizer::BindBuffers(const Shader::Info& stage, Shader::Backend::Binding
                 }
                 const auto [buffer, offset] =
                     buffer_cache.ObtainBuffer(vsharp.base_address, size, flags);
-                const u64 offset_aligned = Common::AlignDown(offset, alignment);
+                const u64 offset_aligned = Common::AlignDownPow2(offset, alignment);
                 const u64 adjust = offset - offset_aligned;
                 if (adjust % 4 != 0) {
                     LOG_WARNING(Render_Vulkan, "Buffer binding in shader {:#x} isn't dword aligned",
@@ -935,12 +987,15 @@ void Rasterizer::BindBuffers(const Shader::Info& stage, Shader::Backend::Binding
                 }
                 push_data.AddOffset(binding.buffer, adjust);
                 buffer_infos.emplace_back(buffer->Handle(), offset_aligned, size + adjust);
-                bound_buffers.emplace_back(buffer, offset, size, src_access);
+                if (buffer->mem_type != VideoCore::MemoryType::Stream || desc.is_written) {
+                    bound_buffers.emplace_back(buffer, offset, size, src_access);
+                    needs_barrier |=
+                        runtime.IsBufferAccessed(buffer, offset, size, desc.is_written);
+                }
                 if (desc.is_written) {
                     // Raw storage-buffer writes can also make an aliased cached image stale.
                     texture_cache.InvalidateMemoryFromGPU(vsharp.base_address, size);
                 }
-                needs_barrier |= runtime.IsBufferAccessed(buffer, offset, size, desc.is_written);
             }
         }
 
@@ -965,12 +1020,29 @@ void Rasterizer::BindTextures(const Shader::Info& stage, Shader::Backend::Bindin
     u32 num_images{};
     for (const auto& image_desc : stage.images) {
         const auto tsharp = image_desc.GetSharp(stage);
-        const auto data_fmt = tsharp.GetDataFmt();
-        const auto num_fmt = tsharp.GetNumberFmt();
         const u32 num_bindings = image_desc.NumBindings(stage);
         if (!set_writes.empty()) {
             image_descriptor_array_sizes.push_back(num_bindings);
         }
+        const auto& cached = texture_keys[num_images];
+        if (!image_desc.is_written &&
+            image_desc.mip_fallback_mode == Shader::MipStorageFallbackMode::None &&
+            cached.mapping_generation == texture_cache.MappingGeneration() &&
+            cached.depth == image_desc.is_depth && cached.array == image_desc.is_array &&
+            std::memcmp(&cached.sharp, &tsharp, sizeof(tsharp)) == 0) {
+            auto& image = texture_cache.GetImage(cached.sampled_image);
+            if (!image.depth_id) {
+                auto& slot = image_bindings[num_images++];
+                slot.image_id = cached.sampled_image;
+                slot.desc.view_info = cached.view;
+                image.tick_accessed_last = scheduler.CurrentTick();
+                image.binding.is_bound = 1u;
+                continue;
+            }
+        }
+
+        const auto data_fmt = tsharp.GetDataFmt();
+        const auto num_fmt = tsharp.GetNumberFmt();
         const auto bind_null = [&] {
             for (u32 i = 0; i < num_bindings; ++i) {
                 image_bindings[num_images++].image_id = {};
@@ -1032,6 +1104,7 @@ void Rasterizer::BindTextures(const Shader::Info& stage, Shader::Backend::Bindin
                        image->info.resources.Contains(desc.info.resources) &&
                        desc.view_info == key.view) {
                 key.sampled_image = image_id;
+                key.sampled_view = nullptr;
                 key.mapping_generation = generation;
             }
             if (auto depth_image_id = texture_cache.GetAssociatedDepth(*image)) {
@@ -1056,6 +1129,7 @@ void Rasterizer::BindTextures(const Shader::Info& stage, Shader::Backend::Bindin
             image_infos.emplace_back(VK_NULL_HANDLE, VK_NULL_HANDLE, vk::ImageLayout::eGeneral);
         } else {
             const bool is_storage = desc.type == VideoCore::TextureCache::BindingType::Storage;
+            auto& key = texture_keys[i];
             if (auto& old_image = texture_cache.GetImage(image_id);
                 old_image.binding.needs_rebind) {
                 old_image.binding = {};
@@ -1065,8 +1139,30 @@ void Rasterizer::BindTextures(const Shader::Info& stage, Shader::Backend::Bindin
             bound_images.emplace_back(image_id);
 
             auto& image = texture_cache.GetImage(image_id);
-            auto& image_view = texture_cache.FindTexture(image_id, desc);
             const auto binding = image.binding;
+            const bool sampled = !is_storage && key.sampled_image == image_id &&
+                                 key.mapping_generation == texture_cache.MappingGeneration() &&
+                                 !binding.is_target && !binding.force_general &&
+                                 !image.info.props.is_depth && image.info.num_samples == 1 &&
+                                 image.backing_images.size() == 1 &&
+                                 image.backing->num_samples == 1 && desc.view_info == key.view;
+            if (sampled && key.sampled_view &&
+                image.backing->state.layout == vk::ImageLayout::eShaderReadOnlyOptimal &&
+                image.backing->state.access_mask == vk::AccessFlagBits2::eShaderRead &&
+                image.backing->subresource_states.empty() &&
+                False(image.flags & VideoCore::ImageFlagBits::Dirty) &&
+                image.track_addr == image.info.guest_address &&
+                image.track_addr_end == image.info.guest_address + image.info.guest_size) {
+                texture_cache.TouchImage(image);
+                image_infos.emplace_back(VK_NULL_HANDLE, key.sampled_view,
+                                         vk::ImageLayout::eShaderReadOnlyOptimal);
+                continue;
+            }
+
+            auto& image_view = texture_cache.FindTexture(image_id, desc);
+            if (sampled) {
+                key.sampled_view = *image_view.image_view;
+            }
 
             // The image is either bound as storage in a separate descriptor or bound as render
             // target in feedback loop. Depth images are excluded because they can't be bound as

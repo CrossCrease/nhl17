@@ -69,6 +69,9 @@ TextureCache::TextureCache(const Vulkan::Instance& instance_, Vulkan::Scheduler&
       blit_helper{instance, scheduler}, tile_manager{instance, scheduler, runtime},
       readback_linear_images{EmulatorSettings.IsReadbackLinearImagesEnabled()} {
 
+    const auto* stats = std::getenv("SHADPS4_LOG_FRAME_STATS");
+    log_uploads = stats && std::string_view{stats} == "1";
+
     u32 max_samplers = instance.GetMaxSamplerAllocationCount();
     trigger_gc_samplers = max_samplers * 3 / 4;
     pressure_gc_samplers = max_samplers * 7 / 8;
@@ -1022,6 +1025,11 @@ void TextureCache::RefreshImage(Image& image) {
     }
 
     runtime.UploadImage(&image, buffer, image_copies);
+    if (log_uploads) {
+        upload_bytes += image.info.guest_size;
+        ++upload_count;
+        fresh_upload_count += image.registered_tick == gc_tick;
+    }
 
     MarkDirtyIfUnprotected(image);
 }
@@ -1057,10 +1065,11 @@ void TextureCache::RegisterImage(ImageId image_id) {
     image.flags |= ImageFlagBits::Registered;
     image.memory_usage_counter = &total_used_memory;
     total_used_memory += Common::AlignUp(image.SizeBytes(), 1024);
+    image.registered_tick = gc_tick;
     image_lru_cache.Insert(image, gc_tick);
     const auto& info = image.info;
     ASSERT_MSG((info.guest_address & 0xff) == 0, "Trying to register an unaligned image");
-    ForEachPage(info.guest_address, info.guest_size, [this, image_id, info](u64 page) {
+    ForEachPage(info.guest_address, info.guest_size, [this, image_id, &info](u64 page) {
         page_table[page].entries.emplace_back(BucketEntry{
             .key = u32(info.guest_address >> 8),
             .size = info.guest_size,
@@ -1213,7 +1222,10 @@ void TextureCache::GarbageCollectImages() {
         total_used_memory = instance.GetDeviceMemoryUsage();
     }
     // On large heaps, reclaim cold images that need no readback between pressure passes.
+    // Retain reusable sampled images across camera cuts while the heap has headroom.
     constexpr u64 cold_age = 180;
+    constexpr u64 reuse_age = 5400;
+    constexpr u64 reuse_budget = 1840_MB;
     const bool trim_cold = total_used_memory < trigger_gc_memory;
     if (trim_cold && (total_used_memory < 1_GB || gc_tick % 8 != 0 || gc_tick < cold_age)) {
         return;
@@ -1240,6 +1252,12 @@ void TextureCache::GarbageCollectImages() {
             return true;
         }
         if (True(image.flags & ImageFlagBits::PendingRemoval)) {
+            return false;
+        }
+        if (trim_cold && total_used_memory < reuse_budget && image.usage.texture &&
+            !image.usage.render_target && !image.usage.storage &&
+            image.tick > image.registered_tick && False(image.flags & ImageFlagBits::Dirty) &&
+            gc_tick - image.tick < reuse_age) {
             return false;
         }
         if (trim_cold && image.HasGpuValidData()) {
@@ -1270,6 +1288,9 @@ void TextureCache::GarbageCollectImages() {
                 download_queue.push_back(image_id);
             }
         } else {
+            if (log_uploads) {
+                ++trimmed_images;
+            }
             FreeImage(image_id);
         }
         if (used_memory() < critical_gc_memory) {
@@ -1376,13 +1397,24 @@ void TextureCache::GarbageCollectSamplers() {
 
 void TextureCache::RunGarbageCollector() {
     GarbageCollectImages();
+    if (log_uploads && upload_count) {
+        if (upload_bytes >= 4_MB || upload_count >= 64) {
+            const auto now = std::chrono::steady_clock::now().time_since_epoch();
+            LOG_INFO(Render,
+                     "Texture burst: at_ms={:.3f} tick={} uploads={} source_bytes={} heap_bytes={} "
+                     "registered_this_tick={} trimmed_since_burst={}",
+                     std::chrono::duration<double, std::milli>(now).count(), gc_tick, upload_count,
+                     upload_bytes, instance.CanReportMemoryUsage() ? total_used_memory : 0,
+                     fresh_upload_count, trimmed_images);
+            trimmed_images = 0;
+        }
+        upload_bytes = 0;
+        upload_count = 0;
+        fresh_upload_count = 0;
+    }
     recent_samplers.fill({});
     GarbageCollectSamplers();
     ++gc_tick;
-}
-
-void TextureCache::TouchImage(Image& image) {
-    image_lru_cache.Touch(image, gc_tick);
 }
 
 void TextureCache::DeleteImage(ImageId image_id) {

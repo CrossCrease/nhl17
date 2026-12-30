@@ -237,9 +237,14 @@ void Runtime::UploadImage(VideoCore::Image* dst, const VideoCore::Buffer* src,
         FlushBarriers();
     }
 
-    const auto cmdbuf = scheduler.CommandBuffer();
-    cmdbuf.copyBufferToImage(src->Handle(), dst->GetImage(), vk::ImageLayout::eTransferDstOptimal,
-                             upload_copies);
+    scheduler.Reserve(upload_copies.size_bytes());
+    const auto* regions = scheduler.StreamCopy(upload_copies.data(), upload_copies.size());
+    const auto count = static_cast<u32>(upload_copies.size());
+    scheduler.Record([buffer = src->Handle(), image = dst->GetImage(), count,
+                      regions](vk::CommandBuffer cmdbuf) {
+        cmdbuf.copyBufferToImage(buffer, image, vk::ImageLayout::eTransferDstOptimal, count,
+                                 regions);
+    });
 
     for (const auto& copy : upload_copies) {
         const auto copy_size = BufferImageCopySize(copy, host_format);

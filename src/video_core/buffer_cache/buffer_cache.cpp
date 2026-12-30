@@ -563,6 +563,11 @@ void BufferCache::EnsureDmaResources() {
 }
 
 void BufferCache::EnsureResident(const Buffer* arena, u64 first_block, u64 last_block) {
+    // Sparse backing is only added. Rebinding it to a new arena preserves block coverage.
+    auto& recent = recent_resident_ranges[first_block % recent_resident_ranges.size()];
+    if (recent.start == first_block && recent.end > last_block) {
+        return;
+    }
     u32 resident_blocks{};
     IntervalList bind_ranges;
     resident_ranges.ForEachGap(first_block, last_block + 1, [&](u64 start, u64 end) {
@@ -571,6 +576,7 @@ void BufferCache::EnsureResident(const Buffer* arena, u64 first_block, u64 last_
     });
 
     if (bind_ranges.Empty()) {
+        recent = {first_block, last_block + 1};
         return;
     }
     PERFORMANCE_SCOPE("ArenaMakeResident");

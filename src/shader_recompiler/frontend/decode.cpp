@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <algorithm>
+#include <array>
 #include "common/assert.h"
 #include "core/libraries/kernel/process.h"
 #include "shader_recompiler/frontend/decode.h"
@@ -17,7 +18,7 @@ T extract(T value, u32 lst, u32 fst) {
 }
 } // namespace bit
 
-InstEncoding GetInstructionEncoding(u32 token) {
+static constexpr InstEncoding ClassifyEncoding(u32 token) {
     auto encoding = static_cast<InstEncoding>(token & (u32)EncodingMask::MASK_9bit);
     switch (encoding) {
     case InstEncoding::SOP1:
@@ -85,6 +86,19 @@ InstEncoding GetInstructionEncoding(u32 token) {
     }
 
     return InstEncoding::ILLEGAL;
+}
+
+InstEncoding GetInstructionEncoding(u32 token) {
+    // All encoding masks select at most the high nine bits. Vertex fetch programs are
+    // decoded on each draw because their instructions can change in guest memory.
+    static constexpr auto encodings = [] {
+        std::array<InstEncoding, 512> table{};
+        for (u32 i = 0; i < table.size(); ++i) {
+            table[i] = ClassifyEncoding(i << 23);
+        }
+        return table;
+    }();
+    return encodings[token >> 23];
 }
 
 bool HasAdditionalLiteral(InstEncoding encoding, Opcode opcode) {
