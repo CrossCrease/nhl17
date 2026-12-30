@@ -140,6 +140,15 @@ public:
     /// Returns true when readback pages were written in the current command buffer.
     [[nodiscard]] bool HasPendingReadbackSnapshots();
 
+    /// Writes the GPU data of late pages whose snapshot is done to guest memory.
+    void CompleteLatePages();
+
+    /// Call where the guest can learn that the GPU is done with earlier commands, or after
+    /// writing guest memory: from then on guest memory read for earlier draws may have changed.
+    void InvalidateStreamCopies() {
+        ++stream_epoch;
+    }
+
 private:
     struct ArenaBinds {
         const Buffer* arena;
@@ -176,6 +185,7 @@ private:
         u32 slot;
         ReadbackState state;
         u32 last_fault_frame;
+        bool guest_uses_gpu_data;
         u64 snapshot_tick;
     };
 
@@ -205,6 +215,42 @@ private:
     /// time, keeps a snapshot from landing after another fault served the page and the guest
     /// wrote it. Returns false when the faulting page was not served.
     bool CommitSnapshotRead(const SnapshotRead& read, VAddr page_addr);
+
+    /// A page handed back to the guest before its snapshot was done, because the guest wrote
+    /// beside the bytes the GPU wrote. Until the snapshot is done those bytes are valid in the
+    /// arena only: 'ranges' are kept out of uploads and are read from the arena, and 'before'
+    /// tells which of them the guest has written over since.
+    struct LatePage {
+        u32 slot;
+        boost::container::small_vector<std::pair<u32, u32>, 2> ranges;
+        std::array<u8, 4096> before;
+    };
+
+    /// GPU thread: hands the faulting page of a write fault back without waiting for its
+    /// snapshot. Returns false when the fault has to wait.
+    bool DeferSnapshotRead(VAddr device_addr, u64 size, bool is_write);
+
+    void DropOverwrittenLateRanges(VAddr page_addr, LatePage& page);
+
+    /// Writes the GPU's bytes of a late page to guest memory once its snapshot is done. Returns
+    /// false when the snapshot is not done and 'wait' is not set.
+    bool MergeLatePage(VAddr page_addr, LatePage& page, bool wait);
+
+    /// Waits for the snapshot of a late page the guest accesses inside the GPU's bytes.
+    void SettleLatePage(VAddr device_addr, u64 size);
+
+    /// Makes the GPU's bytes of late pages GPU modified again when the GPU writes those pages.
+    void ReturnLatePages(VAddr device_addr, u64 size);
+
+    [[nodiscard]] bool HasLateRanges(VAddr device_addr, u64 size) const;
+
+    /// Shortens a range that is about to be uploaded by its first and last page where the
+    /// range covers only GPU bytes of a late page there, so reading those bytes from the arena
+    /// does not upload the CPU data beside them. Returns false when nothing is left.
+    bool SkipLateEdges(VAddr& start_addr, VAddr& end_addr) const;
+
+    /// Calls func(address, size) for the parts of a range that are not GPU bytes of a late page.
+    void ForEachSettledRange(VAddr device_addr, u64 size, auto&& func);
 
     bool SynchronizeMemory(const Buffer* arena, VAddr device_addr, u32 size, bool is_written,
                            bool is_texel_buffer);
@@ -244,6 +290,21 @@ private:
     std::vector<u32> readback_free_slots;
     std::unique_ptr<Buffer> readback_snapshots;
     u32 readback_submits{};
+    std::map<VAddr, LatePage> late_pages;
+
+    /// Guest ranges copied to the stream buffer in the current command buffer. Draws that read
+    /// the same range before the guest can have changed it share one copy.
+    struct StreamCopy {
+        VAddr addr;
+        u64 offset;
+        const Buffer* buffer;
+        u64 tick;
+        u32 size;
+        u32 epoch;
+    };
+    static constexpr u32 StreamCopyBits = 12;
+    std::array<StreamCopy, 1 << StreamCopyBits> stream_copies{};
+    u32 stream_epoch{1};
 
     std::unique_ptr<FaultManager> fault_manager;
     std::unique_ptr<Buffer> bda_pagetable_buffer;

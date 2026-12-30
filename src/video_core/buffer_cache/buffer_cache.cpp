@@ -204,15 +204,30 @@ void BufferCache::ReadMemory(VAddr device_addr, u64 size, bool is_write, bool as
         for (int attempt = 0; attempt < MaxAttempts; ++attempt) {
             SnapshotRead read;
             bool prepared = false;
+            bool served = false;
             liverpool->SendCommand<true>([&] {
-                const Buffer* arena{};
-                const auto [window_start, window_end] = get_window(arena);
-                prepared = PrepareSnapshotRead(device_addr, window_start, window_end, read);
-                if (!prepared) {
-                    flush_request();
+                CompleteLatePages();
+                if (!memory_tracker->IsRegionGpuModified(device_addr, size)) {
+                    // Another fault served the page while this one was queued.
+                    SettleLatePage(device_addr, size);
+                    served = true;
+                } else if (DeferSnapshotRead(device_addr, size, is_write)) {
+                    served = true;
+                } else {
+                    const Buffer* arena{};
+                    const auto [window_start, window_end] = get_window(arena);
+                    prepared = PrepareSnapshotRead(device_addr, window_start, window_end, read);
+                    if (!prepared) {
+                        flush_request();
+                        return;
+                    }
+                    served = scheduler.IsFree(read.tick) && CommitSnapshotRead(read, page_addr);
+                }
+                if (served && is_write) {
+                    memory_tracker->MarkRegionAsCpuModified(device_addr, size);
                 }
             });
-            if (!prepared) {
+            if (!prepared || served) {
                 return;
             }
             WaitSnapshotRead(read);
@@ -301,10 +316,22 @@ std::pair<const Buffer*, u64> BufferCache::ObtainBuffer(VAddr device_addr, u32 s
     // For read-only buffers use device local stream buffer to reduce renderpass breaks.
     if (!is_written && !skip_stream_buffer && size <= STREAM_THRESHOLD &&
         !IsRegionGpuModified(device_addr, size)) {
+        // SHADPS4_STREAM_REUSE=0 copies the range again for every draw.
+        static const bool reuse = [] {
+            const char* value = std::getenv("SHADPS4_STREAM_REUSE");
+            return !value || value[0] != '0';
+        }();
+        auto& copy = stream_copies[(device_addr * 0x9E3779B97F4A7C15ULL) >> (64 - StreamCopyBits)];
+        const u64 tick = scheduler.CurrentTick();
+        if (reuse && copy.addr == device_addr && copy.size >= size && copy.tick == tick &&
+            copy.epoch == stream_epoch) {
+            return {copy.buffer, copy.offset};
+        }
         const auto stream =
             staging_pool.Request(size, MemoryType::Stream, instance.UniformMinAlignment());
         memory->CopySparseMemory(device_addr, stream.mapped, size);
         stream.Flush();
+        copy = {device_addr, stream.offset, stream.buffer, tick, size, stream_epoch};
         return {stream.buffer, stream.offset};
     }
     const u64 first_block = device_addr >> block_shift;
@@ -317,6 +344,7 @@ std::pair<const Buffer*, u64> BufferCache::ObtainBuffer(VAddr device_addr, u32 s
     SynchronizeMemory(arena, device_addr, size, is_written, is_texel_buffer);
     if (is_written) {
         gpu_modified_ranges.Add(device_addr, size);
+        ReturnLatePages(device_addr, size);
         NoteGpuWrite(device_addr, size);
     }
     return {arena, arena->Offset(device_addr)};
@@ -356,13 +384,14 @@ bool BufferCache::IsRegionCpuModified(VAddr addr, size_t size) {
 }
 
 bool BufferCache::IsRegionGpuModified(VAddr addr, size_t size) {
-    return memory_tracker->IsRegionGpuModified(addr, size);
+    return memory_tracker->IsRegionGpuModified(addr, size) || HasLateRanges(addr, size);
 }
 
 void BufferCache::MarkRegionAsGpuModified(VAddr addr, size_t size) {
     texture_cache.MarkAsMaybeGpuDirty(addr, size);
     memory_tracker->MarkRegionAsGpuModified(addr, size);
     gpu_modified_ranges.Add(addr, size);
+    ReturnLatePages(addr, size);
     // Callers mark the region after recording the command that writes it.
     NoteGpuWrite(addr, size);
     SealGpuWrites();
@@ -618,17 +647,21 @@ bool BufferCache::SynchronizeMemory(const Buffer* arena, VAddr device_addr, u32 
     boost::container::small_vector<const u8*, 16> sources;
     size_t total_size_bytes{};
     const auto add_range = [&](u64 addr, u64 size, const u8* source) {
-        copies.emplace_back(total_size_bytes, addr, size);
-        sources.push_back(source);
-        total_size_bytes += size;
+        ForEachSettledRange(addr, size, [&](u64 part_addr, u64 part_size) {
+            copies.emplace_back(total_size_bytes, part_addr, part_size);
+            sources.push_back(source ? source + (part_addr - addr) : nullptr);
+            total_size_bytes += part_size;
+        });
     };
     if (is_written) {
         memory_tracker->ForEachUploadRange(device_addr, size, true, [&](u64 addr, u64 size) {
             add_range(addr, size, nullptr);
         });
-    } else {
+    } else if (VAddr upload_addr = device_addr, upload_end = device_addr + size;
+               SkipLateEdges(upload_addr, upload_end)) {
         memory_tracker->ForEachUploadRange(
-            device_addr, size, [&](u64 addr, u64 size) { add_range(addr, size, nullptr); },
+            upload_addr, upload_end - upload_addr,
+            [&](u64 addr, u64 size) { add_range(addr, size, nullptr); },
             [&](VAddr page_addr, bool fresh) {
                 bool keep_hot = true;
                 if (const auto* page = CheckHotPage(arena, page_addr, fresh, keep_hot)) {
@@ -785,6 +818,7 @@ bool BufferCache::PrepareSnapshotRead(VAddr device_addr, VAddr window_start, VAd
                                                       .slot = readback_free_slots.back(),
                                                       .state = ReadbackState::Invalid,
                                                       .last_fault_frame = frame,
+                                                      .guest_uses_gpu_data = false,
                                                       .snapshot_tick = 0,
                                                   });
                 readback_free_slots.pop_back();
@@ -856,6 +890,234 @@ bool BufferCache::CommitSnapshotRead(const SnapshotRead& read, VAddr page_addr) 
         served |= page.addr == page_addr;
     }
     return served;
+}
+
+bool BufferCache::DeferSnapshotRead(VAddr device_addr, u64 size, bool is_write) {
+    // SHADPS4_LATE_READBACK=0 makes every fault wait for its snapshot.
+    static const bool enabled = [] {
+        const char* value = std::getenv("SHADPS4_LATE_READBACK");
+        return !value || value[0] != '0';
+    }();
+    const VAddr page_addr = Common::AlignDown(device_addr, BYTES_PER_PAGE);
+    u32 slot;
+    {
+        std::scoped_lock lk{readback_mutex};
+        const auto it = readback_pages.find(page_addr);
+        if (it == readback_pages.end()) {
+            return false;
+        }
+        auto& page = it->second;
+        if (gpu_modified_ranges.Intersects(device_addr, size)) {
+            page.guest_uses_gpu_data = true;
+        }
+        if (page.guest_uses_gpu_data || !enabled || !is_write) {
+            return false;
+        }
+        if (page.state != ReadbackState::Pending &&
+            (page.state != ReadbackState::Snapshotted || scheduler.IsFree(page.snapshot_tick))) {
+            return false;
+        }
+        page.last_fault_frame = memory_tracker->CurrentFrame();
+        slot = page.slot;
+    }
+    const u8* guest = memory->GetBackingPointer(page_addr, BYTES_PER_PAGE);
+    if (!guest || late_pages.contains(page_addr)) {
+        return false;
+    }
+    // Only the first or last bytes of a GPU buffer that shares the page with CPU data qualify.
+    // GPU-written fields inside CPU data are likely to be read by the guest.
+    boost::container::small_vector<std::pair<u32, u32>, 2> ranges;
+    bool at_edge = true;
+    gpu_modified_ranges.ForEachInRange(page_addr, BYTES_PER_PAGE, [&](VAddr start, VAddr end) {
+        at_edge &= start == page_addr || end == page_addr + BYTES_PER_PAGE;
+        ranges.emplace_back(u32(start - page_addr), u32(end - page_addr));
+    });
+    if (!at_edge || ranges.empty()) {
+        return false;
+    }
+    auto& late = late_pages[page_addr];
+    late.slot = slot;
+    late.ranges = std::move(ranges);
+    std::memcpy(late.before.data(), guest, BYTES_PER_PAGE);
+    gpu_modified_ranges.Subtract(page_addr, BYTES_PER_PAGE);
+    memory_tracker->UnmarkRegionAsGpuModified(page_addr, BYTES_PER_PAGE, false);
+    return true;
+}
+
+void BufferCache::DropOverwrittenLateRanges(VAddr page_addr, LatePage& page) {
+    const u8* guest = memory->GetBackingPointer(page_addr, BYTES_PER_PAGE);
+    if (!guest) {
+        page.ranges.clear();
+        return;
+    }
+    boost::container::small_vector<std::pair<u32, u32>, 2> kept;
+    for (const auto [start, end] : page.ranges) {
+        const u8* before = page.before.data();
+        const auto [first, _] = std::mismatch(guest + start, guest + end, before + start);
+        if (first == guest + end) {
+            kept.emplace_back(start, end);
+            continue;
+        }
+        // The guest wrote from its first to its last changed byte: those are its data now.
+        const u32 head = u32(first - guest);
+        u32 last = end;
+        while (last > head + 1 && guest[last - 1] == before[last - 1]) {
+            --last;
+        }
+        if (head != start) {
+            kept.emplace_back(start, head);
+        }
+        if (last != end) {
+            kept.emplace_back(last, end);
+        }
+    }
+    page.ranges = std::move(kept);
+}
+
+bool BufferCache::MergeLatePage(VAddr page_addr, LatePage& page, bool wait) {
+    std::unique_lock lk{readback_mutex};
+    auto it = readback_pages.find(page_addr);
+    const auto has_state = [&](ReadbackState state) {
+        return it != readback_pages.end() && it->second.slot == page.slot &&
+               it->second.state == state;
+    };
+    if (has_state(ReadbackState::Pending)) {
+        if (!wait) {
+            return false;
+        }
+        lk.unlock();
+        scheduler.Flush();
+        lk.lock();
+        it = readback_pages.find(page_addr);
+    }
+    auto* semaphore = scheduler.GetWorkSemaphore();
+    if (has_state(ReadbackState::Snapshotted) && !semaphore->IsFree(it->second.snapshot_tick)) {
+        if (!wait) {
+            return false;
+        }
+        semaphore->Wait(it->second.snapshot_tick);
+    }
+    DropOverwrittenLateRanges(page_addr, page);
+    if (!has_state(ReadbackState::Snapshotted)) {
+        // The snapshot is gone: the next guest access takes the exact path.
+        for (const auto [start, end] : page.ranges) {
+            gpu_modified_ranges.Add(page_addr + start, end - start);
+        }
+        if (!page.ranges.empty()) {
+            memory_tracker->MarkRegionAsGpuModified(page_addr, BYTES_PER_PAGE);
+        }
+        return true;
+    }
+    const u64 slot_offset = u64(page.slot) * BYTES_PER_PAGE;
+    readback_snapshots->Invalidate(slot_offset, BYTES_PER_PAGE);
+    const u8* data = readback_snapshots->mapped_data.data() + slot_offset;
+    for (const auto [start, end] : page.ranges) {
+        memory->TryWriteBacking(std::bit_cast<u8*>(page_addr + start), data + start, end - start);
+    }
+    return true;
+}
+
+void BufferCache::CompleteLatePages() {
+    if (late_pages.empty()) {
+        return;
+    }
+    PERFORMANCE_SCOPE("CompleteLatePages");
+    scheduler.GetWorkSemaphore()->Refresh();
+    std::erase_if(late_pages,
+                  [&](auto& entry) { return MergeLatePage(entry.first, entry.second, false); });
+}
+
+void BufferCache::SettleLatePage(VAddr device_addr, u64 size) {
+    if (!HasLateRanges(device_addr, size)) {
+        return;
+    }
+    const VAddr page_addr = Common::AlignDown(device_addr, BYTES_PER_PAGE);
+    const auto it = late_pages.find(page_addr);
+    MergeLatePage(page_addr, it->second, true);
+    late_pages.erase(it);
+    std::scoped_lock lk{readback_mutex};
+    if (const auto page = readback_pages.find(page_addr); page != readback_pages.end()) {
+        page->second.guest_uses_gpu_data = true;
+    }
+}
+
+void BufferCache::ReturnLatePages(VAddr device_addr, u64 size) {
+    if (late_pages.empty()) {
+        return;
+    }
+    const VAddr end_addr = device_addr + size;
+    for (auto it = late_pages.lower_bound(Common::AlignDown(device_addr, BYTES_PER_PAGE));
+         it != late_pages.end() && it->first < end_addr;) {
+        for (const auto [start, end] : it->second.ranges) {
+            gpu_modified_ranges.Add(it->first + start, end - start);
+        }
+        it = late_pages.erase(it);
+    }
+}
+
+bool BufferCache::HasLateRanges(VAddr device_addr, u64 size) const {
+    if (late_pages.empty()) {
+        return false;
+    }
+    const VAddr end_addr = device_addr + size;
+    for (auto it = late_pages.lower_bound(Common::AlignDown(device_addr, BYTES_PER_PAGE));
+         it != late_pages.end() && it->first < end_addr; ++it) {
+        for (const auto [start, end] : it->second.ranges) {
+            if (it->first + start < end_addr && device_addr < it->first + end) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool BufferCache::SkipLateEdges(VAddr& start_addr, VAddr& end_addr) const {
+    if (late_pages.empty()) {
+        return true;
+    }
+    const auto covered = [this](VAddr start, VAddr end) {
+        const VAddr page_addr = Common::AlignDown(start, BYTES_PER_PAGE);
+        const auto it = late_pages.find(page_addr);
+        return it != late_pages.end() &&
+               std::ranges::any_of(it->second.ranges, [&](const auto& range) {
+                   return page_addr + range.first <= start && end <= page_addr + range.second;
+               });
+    };
+    const VAddr head_end =
+        std::min(end_addr, Common::AlignDown(start_addr, BYTES_PER_PAGE) + BYTES_PER_PAGE);
+    if (covered(start_addr, head_end)) {
+        start_addr = head_end;
+    }
+    if (start_addr == end_addr) {
+        return false;
+    }
+    const VAddr tail_start = std::max(start_addr, Common::AlignDown(end_addr - 1, BYTES_PER_PAGE));
+    if (covered(tail_start, end_addr)) {
+        end_addr = tail_start;
+    }
+    return start_addr != end_addr;
+}
+
+void BufferCache::ForEachSettledRange(VAddr device_addr, u64 size, auto&& func) {
+    const VAddr end_addr = device_addr + size;
+    VAddr cursor = device_addr;
+    if (!late_pages.empty()) {
+        for (auto it = late_pages.lower_bound(Common::AlignDown(device_addr, BYTES_PER_PAGE));
+             it != late_pages.end() && it->first < end_addr; ++it) {
+            DropOverwrittenLateRanges(it->first, it->second);
+            for (const auto [start, end] : it->second.ranges) {
+                const VAddr late_start = std::clamp(it->first + start, cursor, end_addr);
+                const VAddr late_end = std::clamp(it->first + end, cursor, end_addr);
+                if (late_start != cursor) {
+                    func(cursor, late_start - cursor);
+                }
+                cursor = late_end;
+            }
+        }
+    }
+    if (cursor != end_addr) {
+        func(cursor, end_addr - cursor);
+    }
 }
 
 const BufferCache::HotPage* BufferCache::CheckHotPage(const Buffer* owner, VAddr page_addr,

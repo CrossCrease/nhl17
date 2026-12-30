@@ -4,6 +4,7 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- Smoother goal celebrations and opening shots. Game threads no longer wait for the GPU when they write next to data the GPU produced, and draws within one batch reuse their small buffer copies.
 - Reduced CPU work during busy arena shots and queued texture conversions and copies during camera changes. Smaller GPU allocations and revised texture retention help control memory use. Frame diagnostics now report large texture uploads.
 - Reduced CPU work on busy arena and celebration shots by reusing graphics lookups and simplifying buffer tracking. Late gameplay frames can recover within the refresh interval.
 - Added frame-time percentiles and counts of frames over budget to performance diagnostics.

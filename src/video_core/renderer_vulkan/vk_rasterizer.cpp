@@ -475,14 +475,22 @@ void Rasterizer::Finish() {
 }
 
 void Rasterizer::OnSubmit() {
+    buffer_cache.CompleteLatePages();
+    buffer_cache.InvalidateStreamCopies();
     buffer_cache.TickFrame();
     texture_cache.ProcessDownloadImages();
     texture_cache.RunGarbageCollector();
     runtime.TickFrame();
 }
 
+void Rasterizer::OnGuestMemoryWrite() {
+    buffer_cache.InvalidateStreamCopies();
+}
+
 void Rasterizer::OnFence() {
     texture_cache.ProcessDownloadImages();
+    buffer_cache.CompleteLatePages();
+    buffer_cache.InvalidateStreamCopies();
     // The guest sees the fence as soon as it is processed and may then write memory the GPU
     // just wrote. Submitting now copies those pages at this point, so such a write waits only
     // for the work before the fence instead of draining everything recorded after it.
@@ -1460,6 +1468,7 @@ void Rasterizer::FillBuffer(VAddr address, u32 num_bytes, u32 value, bool is_gds
         if (!buffer_cache.IsRegionGpuModified(address, num_bytes)) {
             u32* buffer = std::bit_cast<u32*>(address);
             std::fill(buffer, buffer + (num_bytes / sizeof(u32)), value);
+            buffer_cache.InvalidateStreamCopies();
             return;
         }
     }
@@ -1480,6 +1489,7 @@ void Rasterizer::CopyBuffer(VAddr dst, VAddr src, u32 num_bytes, bool dst_gds, b
             !texture_cache.FindImageFromRange(src, num_bytes)) {
             // Both buffers were not transferred to GPU yet. Can safely copy in host memory.
             std::memcpy(std::bit_cast<void*>(dst), std::bit_cast<void*>(src), num_bytes);
+            buffer_cache.InvalidateStreamCopies();
             return;
         }
     }
