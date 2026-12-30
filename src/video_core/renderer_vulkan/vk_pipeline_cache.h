@@ -48,6 +48,7 @@ struct Program {
 
     Shader::Info info;
     ModuleList modules{};
+    size_t last_permutation{};
 
     Program() = default;
     Program(Shader::HwStage stage, Shader::SwStage l_stage, Shader::ShaderParams params)

@@ -313,7 +313,8 @@ void Scheduler::SubmitThreaded(SubmitInfo& info) {
         Check(upload.end());
     }
     EndRendering();
-    {
+    if (ImGui::Core::TextureManager::HasPending()) {
+        // Waits for the queue submission of the previous command buffer.
         std::scoped_lock lk{submit_mutex};
         ImGui::Core::TextureManager::Submit();
     }

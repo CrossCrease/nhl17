@@ -3,6 +3,9 @@
 
 #pragma once
 
+#include <mutex>
+#include <vector>
+
 #include "common/interval_set.h"
 #include "common/types.h"
 #include "video_core/buffer_cache/buffer.h"
@@ -33,6 +36,11 @@ public:
     }
 
     void TickFrame();
+
+    /// Keeps the memory of an image that is replaced by one of the same size for reuse.
+    void KeepSpareImage(VideoCore::UniqueImage&& image);
+
+    bool TakeSpareImage(const vk::ImageCreateInfo& image_ci, VideoCore::UniqueImage& image);
 
     void CopyBuffer(const VideoCore::Buffer* src, const VideoCore::Buffer* dst,
                     std::span<const vk::BufferCopy> copies);
@@ -86,6 +94,13 @@ private:
     Scheduler& scheduler;
     std::unique_ptr<VideoCore::BlitHelper> blit_helper;
     StagingBufferPool staging_pool;
+    struct SpareImage {
+        VideoCore::UniqueImage image;
+        u64 frame;
+    };
+    std::vector<SpareImage> spare_images;
+    std::mutex spare_images_mutex;
+    u64 frame{};
     vk::UniqueDescriptorSetLayout depth_convert_set_layout;
     vk::UniquePipelineLayout depth_convert_layout;
     vk::UniquePipeline depth_convert_pipeline;

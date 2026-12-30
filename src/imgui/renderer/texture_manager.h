@@ -25,6 +25,8 @@ void DecodePngTexture(std::vector<u8> data, Inner* core);
 
 void DecodePngFile(std::filesystem::path path, Inner* core);
 
+bool HasPending();
+
 void Submit();
 
 }; // namespace ImGui::Core::TextureManager

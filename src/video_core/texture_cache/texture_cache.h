@@ -394,16 +394,16 @@ private:
     void UnregisterMeta(VAddr address, u64 owner_uid);
 
     /// Removes the image and any views/surface metas that reference it.
-    void DeleteImage(ImageId image_id);
+    void DeleteImage(ImageId image_id, bool keep_spare = false);
 
     /// Removes image from the cache and schedules it for deletion.
-    void FreeImage(ImageId image_id) {
+    void FreeImage(ImageId image_id, bool keep_spare = false) {
         {
             std::scoped_lock lk{slot_images[image_id].mutex};
             UntrackImage(image_id);
         }
         UnregisterImage(image_id);
-        DeleteImage(image_id);
+        DeleteImage(image_id, keep_spare);
     }
 
     void GarbageCollectImages();

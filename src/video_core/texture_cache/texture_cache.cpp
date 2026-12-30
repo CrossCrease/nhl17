@@ -396,8 +396,8 @@ ImageId TextureCache::ResolveDepthOverlap(const ImageInfo& requested_info, Bindi
         new_image.info.meta_info.htile_clear_mask = 0;
         runtime.CopyColorAndDepth(&cache_image, &new_image);
 
-        // Free the cache image.
-        FreeImage(cache_image_id);
+        // The guest may switch between both formats every frame.
+        FreeImage(cache_image_id, true);
         return new_image_id;
     }
 
@@ -1417,7 +1417,7 @@ void TextureCache::RunGarbageCollector() {
     ++gc_tick;
 }
 
-void TextureCache::DeleteImage(ImageId image_id) {
+void TextureCache::DeleteImage(ImageId image_id, bool keep_spare) {
     Image& image = slot_images[image_id];
     ASSERT_MSG(image.IsUntracked(), "Image was not untracked");
     ASSERT_MSG(False(image.flags & ImageFlagBits::Registered), "Image was not unregistered");
@@ -1442,11 +1442,14 @@ void TextureCache::DeleteImage(ImageId image_id) {
     }
 
     // Reclaim image and any image views it references.
-    scheduler.DeferOperation([this, image_id] {
+    scheduler.DeferOperation([this, image_id, keep_spare] {
         Image& image = slot_images[image_id];
         for (auto& backing : image.backing_images) {
             for (const ImageViewId image_view_id : backing.image_view_ids) {
                 slot_image_views.Erase(image_view_id);
+            }
+            if (keep_spare) {
+                runtime.KeepSpareImage(std::move(backing.image));
             }
         }
         slot_images.Erase(image_id);

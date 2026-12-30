@@ -19,6 +19,9 @@
 
 namespace Vulkan {
 
+constexpr u64 SPARE_IMAGE_FRAMES = 16;
+constexpr size_t MAX_SPARE_IMAGES = 4;
+
 static vk::ImageType ConvertImageType(AmdGpu::ImageType type) noexcept {
     switch (type) {
     case AmdGpu::ImageType::Color1D:
@@ -119,6 +122,31 @@ Runtime::Runtime(const Instance& instance_, Scheduler& scheduler_)
 
 void Runtime::TickFrame() {
     staging_pool.TickFrame();
+    ++frame;
+    std::scoped_lock lk{spare_images_mutex};
+    std::erase_if(spare_images, [this](const SpareImage& spare) {
+        return frame - spare.frame > SPARE_IMAGE_FRAMES;
+    });
+}
+
+void Runtime::KeepSpareImage(VideoCore::UniqueImage&& image) {
+    std::scoped_lock lk{spare_images_mutex};
+    if (spare_images.size() == MAX_SPARE_IMAGES) {
+        spare_images.erase(std::ranges::min_element(spare_images, {}, &SpareImage::frame));
+    }
+    spare_images.emplace_back(std::move(image), frame);
+}
+
+bool Runtime::TakeSpareImage(const vk::ImageCreateInfo& image_ci, VideoCore::UniqueImage& image) {
+    std::scoped_lock lk{spare_images_mutex};
+    const auto it = std::ranges::find_if(
+        spare_images, [&](const SpareImage& spare) { return spare.image.image_ci == image_ci; });
+    if (it == spare_images.end()) {
+        return false;
+    }
+    image = std::move(it->image);
+    spare_images.erase(it);
+    return true;
 }
 
 void Runtime::CopyBuffer(const VideoCore::Buffer* src, const VideoCore::Buffer* dst,
