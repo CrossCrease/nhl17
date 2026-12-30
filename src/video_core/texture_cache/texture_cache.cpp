@@ -1225,7 +1225,7 @@ void TextureCache::GarbageCollectImages() {
     // Retain reusable sampled images across camera cuts while the heap has headroom.
     constexpr u64 cold_age = 180;
     constexpr u64 reuse_age = 5400;
-    constexpr u64 reuse_budget = 1840_MB;
+    constexpr u64 reuse_budget = 1960_MB;
     const bool trim_cold = total_used_memory < trigger_gc_memory;
     if (trim_cold && (total_used_memory < 1_GB || gc_tick % 8 != 0 || gc_tick < cold_age)) {
         return;
