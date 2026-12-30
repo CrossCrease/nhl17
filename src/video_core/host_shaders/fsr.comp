@@ -49,6 +49,24 @@ layout (set = 0, binding = 2) uniform sampler InputSampler;
 AH4 FsrEasuRH(AF2 p) { AH4 res = AH4(textureGather(sampler2D(InputTexture, InputSampler), p, 0)); return res; }
 AH4 FsrEasuGH(AF2 p) { AH4 res = AH4(textureGather(sampler2D(InputTexture, InputSampler), p, 1)); return res; }
 AH4 FsrEasuBH(AF2 p) { AH4 res = AH4(textureGather(sampler2D(InputTexture, InputSampler), p, 2)); return res; }
+
+// Reuse EASU's local gradient so flat areas skip the extra taps.
+#define CROSSCREASE_EDGE_FILTER
+AH3 SmoothEdge(AH3 center, AH2 normal, AF2 pixel, AF2 stepUV,
+               AH3 low, AH3 high) {
+    vec3 range = vec3(high - low);
+    float contrast = max(range.r, max(range.g, range.b));
+    float slope = smoothstep(0.02, 0.26, abs(float(normal.x) * float(normal.y)));
+    float weight = smoothstep(0.08, 0.46, contrast) * (0.32 + 0.61 * slope);
+    if (weight <= 0.0) return center;
+    vec2 uv = (pixel + 0.5) * stepUV;
+    vec2 tangent = vec2(-normal.y, normal.x) * stepUV;
+    vec3 left = textureLod(sampler2D(InputTexture, InputSampler), uv - tangent, 0.0).rgb;
+    vec3 right = textureLod(sampler2D(InputTexture, InputSampler), uv + tangent, 0.0).rgb;
+    vec3 mid = textureLod(sampler2D(InputTexture, InputSampler), uv, 0.0).rgb;
+    vec3 along = sqrt(left) * 0.32 + sqrt(right) * 0.32 + sqrt(mid) * 0.36;
+    return AH3(mix(vec3(center), along * along, weight));
+}
 #endif// SAMPLE_EASU
 
 #if SAMPLE_RCAS
