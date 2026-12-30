@@ -4,6 +4,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- Reduced Vulkan memory use by allocating shader address tables only when needed and
+  using smaller memory blocks. Resolution and texture quality are unchanged.
 - Fixed invalid Vulkan shader inputs on draws without a fragment shader and passed the window
   instance when creating the Windows surface. Updated the shader inspection tool for newer caches.
 - Guarded frame reuse before the first frame and when resizing or switching display modes.

@@ -106,13 +106,6 @@ BufferCache::BufferCache(const Vulkan::Instance& instance_, Vulkan::Scheduler& s
                        reqs.memoryTypeBits)
             .value();
 
-    const u64 bda_pagetable_size =
-        (blocks_per_arena_page * NUM_ARENA_PAGES) * sizeof(vk::DeviceAddress);
-    fault_manager = std::make_unique<FaultManager>(instance, scheduler, *this, block_shift,
-                                                   blocks_per_arena_page * NUM_ARENA_PAGES);
-    bda_pagetable_buffer = std::make_unique<Buffer>(
-        instance, 0, bda_pagetable_size, MemoryType::DeviceLocal, "BDA Page Table Buffer");
-    runtime.FillBuffer(bda_pagetable_buffer.get(), 0u, bda_pagetable_size, 0u);
     if (!instance.IsMaintenance6Supported()) {
         null_index_buffer = std::make_unique<Buffer>(instance, 0, NULL_INDEX_BUFFER_SIZE,
                                                      MemoryType::DeviceLocal, "Null Index Buffer");
@@ -526,6 +519,50 @@ vk::DeviceMemory BufferCache::AllocateArenaMemory(u64 size, u64& offset) {
     return memory;
 }
 
+void BufferCache::UploadPageTable(const auto& ranges, u64 resident_blocks) {
+    if (!resident_blocks) {
+        return;
+    }
+    boost::container::small_vector<vk::BufferCopy, 8> copies;
+    const auto staging =
+        staging_pool.Request(resident_blocks * sizeof(vk::DeviceAddress), MemoryType::HostUncached);
+
+    auto* bda_addrs = reinterpret_cast<vk::DeviceAddress*>(staging.mapped);
+    u64 offset = staging.offset;
+    for (const auto& range : ranges) {
+        const auto* arena = address_space[range.start >> blocks_per_arena_page_shift];
+        const auto base = arena->BufferDeviceAddress();
+        for (u64 block = range.start; block < range.end; ++block) {
+            *bda_addrs++ = base + ((block << block_shift) - arena->cpu_addr);
+        }
+        const u64 copy_size = (range.end - range.start) * sizeof(vk::DeviceAddress);
+        copies.emplace_back(offset, range.start * sizeof(vk::DeviceAddress), copy_size);
+        offset += copy_size;
+    }
+    staging.Flush();
+    runtime.CopyBuffer(staging.buffer, bda_pagetable_buffer.get(), copies);
+}
+
+void BufferCache::EnsureDmaResources() {
+    if (bda_pagetable_buffer) {
+        return;
+    }
+    const u64 bda_pagetable_size =
+        (blocks_per_arena_page * NUM_ARENA_PAGES) * sizeof(vk::DeviceAddress);
+    fault_manager = std::make_unique<FaultManager>(instance, scheduler, *this, block_shift,
+                                                   blocks_per_arena_page * NUM_ARENA_PAGES);
+    bda_pagetable_buffer = std::make_unique<Buffer>(
+        instance, 0, bda_pagetable_size, MemoryType::DeviceLocal, "BDA Page Table Buffer");
+    runtime.FillBuffer(bda_pagetable_buffer.get(), 0u, bda_pagetable_size, 0u);
+
+    // The first DMA shader may arrive after ordinary draws have populated the arenas.
+    u64 resident_blocks = 0;
+    for (const auto& range : resident_ranges) {
+        resident_blocks += range.end - range.start;
+    }
+    UploadPageTable(resident_ranges, resident_blocks);
+}
+
 void BufferCache::EnsureResident(const Buffer* arena, u64 first_block, u64 last_block) {
     u32 resident_blocks{};
     IntervalList bind_ranges;
@@ -539,17 +576,10 @@ void BufferCache::EnsureResident(const Buffer* arena, u64 first_block, u64 last_
     }
     PERFORMANCE_SCOPE("ArenaMakeResident");
 
-    const bool has_bda = instance.IsBufferDeviceAddressSupported();
     u64 memory_offset{};
     const auto device_memory = AllocateArenaMemory(u64{resident_blocks} << block_shift, memory_offset);
 
-    boost::container::small_vector<vk::BufferCopy, 8> copies;
-    const auto staging =
-        staging_pool.Request(resident_blocks * sizeof(vk::DeviceAddress), MemoryType::HostUncached);
-
     ArenaBinds* binds = BindsForArena(arena);
-    auto* bda_addrs = reinterpret_cast<vk::DeviceAddress*>(staging.mapped);
-    u64 offset = staging.offset;
     for (const auto& range : bind_ranges) {
         Backing backing;
         backing.start = range.start;
@@ -568,21 +598,10 @@ void BufferCache::EnsureResident(const Buffer* arena, u64 first_block, u64 last_
             .memoryOffset = memory_offset,
         });
         memory_offset += bind.size;
-
-        if (!has_bda) {
-            continue;
-        }
-        for (u32 block = 0; block < bind.size; block += block_size) {
-            *(bda_addrs++) = arena->BufferDeviceAddress() + bind.resourceOffset + block;
-        }
-        const u64 copy_size = (backing.end - backing.start) * sizeof(vk::DeviceAddress);
-        copies.emplace_back(offset, backing.start * sizeof(vk::DeviceAddress), copy_size);
-        offset += copy_size;
     }
 
-    if (has_bda) {
-        staging.Flush();
-        runtime.CopyBuffer(staging.buffer, bda_pagetable_buffer.get(), copies);
+    if (bda_pagetable_buffer) {
+        UploadPageTable(bind_ranges, resident_blocks);
     }
 }
 

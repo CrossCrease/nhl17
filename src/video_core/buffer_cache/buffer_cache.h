@@ -74,13 +74,15 @@ public:
         return null_index_buffer.get();
     }
 
-    /// Retrieves the device local DBA page table buffer.
+    /// Retrieves the device local BDA page table buffer.
     [[nodiscard]] Buffer* GetBdaPageTableBuffer() noexcept {
+        EnsureDmaResources();
         return bda_pagetable_buffer.get();
     }
 
     /// Retrieves the fault buffer.
     [[nodiscard]] Buffer* GetFaultBuffer() noexcept {
+        EnsureDmaResources();
         return fault_manager->GetFaultBuffer();
     }
 
@@ -159,6 +161,8 @@ private:
     const Buffer* GetArena(u64 first_block, u64 last_block);
 
     vk::DeviceMemory AllocateArenaMemory(u64 size, u64& offset);
+    void EnsureDmaResources();
+    void UploadPageTable(const auto& ranges, u64 resident_blocks);
     void EnsureResident(const Buffer* arena, u64 first_block, u64 last_block);
 
     void DownloadMemory(const Buffer* arena, VAddr device_addr, u64 size, bool async);
