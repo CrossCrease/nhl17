@@ -19,13 +19,28 @@ Pipeline::Pipeline(const Instance& instance_, Scheduler& scheduler_, DescriptorH
 
 Pipeline::~Pipeline() = default;
 
-void Pipeline::BindResources(DescriptorWrites& set_writes,
-                             const Shader::PushData& push_data) const {
+bool Pipeline::UsesPushTemplate() const {
+    return push_template && scheduler.IsThreaded();
+}
+
+void Pipeline::BindResources(DescriptorWrites& set_writes, const Shader::PushData& push_data,
+                             std::span<const vk::DescriptorBufferInfo> buffers,
+                             std::span<const vk::DescriptorImageInfo> images) const {
     const auto bind_point =
         IsCompute() ? vk::PipelineBindPoint::eCompute : vk::PipelineBindPoint::eGraphics;
     const vk::PipelineLayout layout = *pipeline_layout;
 
     const auto stage_flags = IsCompute() ? vk::ShaderStageFlagBits::eCompute : AllGraphicsStageBits;
+    if (push_template && set_writes.empty()) {
+        ASSERT(buffers.size() + images.size() == descriptor_count);
+        const auto update = *push_template;
+        const auto* data = scheduler.StreamDescriptors(buffers, images);
+        scheduler.Record([layout, stage_flags, push_data, update, data](vk::CommandBuffer cmdbuf) {
+            cmdbuf.pushConstants(layout, stage_flags, 0u, sizeof(push_data), &push_data);
+            cmdbuf.pushDescriptorSetWithTemplateKHR(update, layout, 0, data);
+        });
+        return;
+    }
     scheduler.Record([layout, stage_flags, push_data](vk::CommandBuffer cmdbuf) {
         cmdbuf.pushConstants(layout, stage_flags, 0u, sizeof(push_data), &push_data);
     });

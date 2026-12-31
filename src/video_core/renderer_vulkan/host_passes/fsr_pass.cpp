@@ -7,6 +7,7 @@
 #include "video_core/host_shaders/fsr_rcas_comp.h"
 #include "video_core/renderer_vulkan/host_passes/fsr_pass.h"
 #include "video_core/renderer_vulkan/vk_platform.h"
+#include "video_core/renderer_vulkan/vk_scheduler.h"
 #include "video_core/renderer_vulkan/vk_shader_util.h"
 
 #define A_CPU
@@ -26,9 +27,9 @@ struct FSRConstants {
 
 namespace Vulkan::HostPasses {
 
-void FsrPass::Create(vk::Device device, VmaAllocator allocator, u32 num_images) {
+void FsrPass::Create(vk::Device device, VmaAllocator allocator) {
     this->device = device;
-    this->num_images = num_images;
+    this->allocator = allocator;
 
     sampler = Check<"create upscaling sampler">(device.createSamplerUnique(vk::SamplerCreateInfo{
         .magFilter = vk::Filter::eLinear,
@@ -119,45 +120,35 @@ void FsrPass::Create(vk::Device device, VmaAllocator allocator, u32 num_images) 
 
     device.destroyShaderModule(cs_easu_module);
     device.destroyShaderModule(cs_rcas_module);
-
-    available_imgs.resize(num_images);
-    for (int i = 0; i < num_images; ++i) {
-        auto& img = available_imgs[i];
-        img.id = i;
-        img.intermediary_image = VideoCore::UniqueImage(device, allocator);
-        img.output_image = VideoCore::UniqueImage(device, allocator);
-    }
 }
 
-vk::ImageView FsrPass::Render(vk::CommandBuffer cmdbuf, vk::ImageView input,
+vk::ImageView FsrPass::Render(Scheduler& scheduler, vk::CommandBuffer cmdbuf, vk::ImageView input,
                               vk::Extent2D input_size, vk::Extent2D output_size, Settings settings,
                               bool hdr) {
     if (!settings.enable) {
+        RetireImages(scheduler);
         DebugState.is_using_fsr = false;
         return input;
     }
     const bool sharpen_only = settings.use_rcas && input_size == output_size;
     if (!sharpen_only && input_size.width >= output_size.width &&
         input_size.height >= output_size.height) {
+        RetireImages(scheduler);
         DebugState.is_using_fsr = false;
         return input;
     }
 
     DebugState.is_using_fsr = true;
 
-    if (output_size != cur_size) {
-        ResizeAndInvalidate(output_size.width, output_size.height);
+    const bool two_pass = settings.use_rcas && !sharpen_only;
+    if (!images || output_size != cur_size || two_pass != bool(images->intermediary_image_view)) {
+        RetireImages(scheduler);
+        cur_size = output_size;
+        images = std::make_unique<Img>();
+        CreateImages(*images, two_pass);
     }
     auto [width, height] = cur_size;
-
-    auto& img = available_imgs[cur_image];
-    if (++cur_image >= available_imgs.size()) {
-        cur_image = 0;
-    }
-
-    if (img.dirty) {
-        CreateImages(img);
-    }
+    auto& img = *images;
 
     if (EmulatorSettings.IsVkHostMarkersEnabled()) {
         cmdbuf.beginDebugUtilsLabelEXT(vk::DebugUtilsLabelEXT{
@@ -174,10 +165,13 @@ vk::ImageView FsrPass::Render(vk::CommandBuffer cmdbuf, vk::ImageView input,
         .levelCount = 1,
         .layerCount = 1,
     };
-    const bool two_pass = settings.use_rcas && !sharpen_only;
+    // The following post-process samples this scratch image on the same queue.
+    // Wait for that read before overwriting it on the next frame.
+    constexpr auto readers =
+        vk::PipelineStageFlagBits2::eFragmentShader | vk::PipelineStageFlagBits2::eComputeShader;
     const std::array enter_barrier{
         vk::ImageMemoryBarrier2{
-            .srcStageMask = vk::PipelineStageFlagBits2::eComputeShader,
+            .srcStageMask = readers,
             .srcAccessMask = vk::AccessFlagBits2::eShaderRead,
             .dstStageMask = vk::PipelineStageFlagBits2::eComputeShader,
             .dstAccessMask = vk::AccessFlagBits2::eShaderWrite,
@@ -258,7 +252,7 @@ vk::ImageView FsrPass::Render(vk::CommandBuffer cmdbuf, vk::ImageView input,
                 .subresourceRange = simple_subresource,
             },
             vk::ImageMemoryBarrier2{
-                .srcStageMask = vk::PipelineStageFlagBits2::eTopOfPipe,
+                .srcStageMask = readers,
                 .srcAccessMask = vk::AccessFlagBits2::eNone,
                 .dstStageMask = vk::PipelineStageFlagBits2::eComputeShader,
                 .dstAccessMask = vk::AccessFlagBits2::eShaderStorageWrite,
@@ -395,25 +389,15 @@ vk::ImageView FsrPass::Render(vk::CommandBuffer cmdbuf, vk::ImageView input,
     return img.output_image_view.get();
 }
 
-void FsrPass::ResizeAndInvalidate(u32 width, u32 height) {
-    this->cur_size = vk::Extent2D{
-        .width = width,
-        .height = height,
-    };
-    for (int i = 0; i < num_images; ++i) {
-        available_imgs[i].dirty = true;
+void FsrPass::RetireImages(Scheduler& scheduler) {
+    if (images) {
+        scheduler.DeferOperation([retired = std::move(images)]() mutable { retired.reset(); });
     }
 }
 
-void FsrPass::CreateImages(Img& img) const {
-    img.dirty = false;
-
-    // Destroy previous resources before re-creating at new size.
-    // Views first, then images (views reference the images).
-    img.intermediary_image_view.reset();
-    img.output_image_view.reset();
-    img.intermediary_image.Destroy();
-    img.output_image.Destroy();
+void FsrPass::CreateImages(Img& img, bool two_pass) const {
+    img.intermediary_image = VideoCore::UniqueImage(device, allocator);
+    img.output_image = VideoCore::UniqueImage(device, allocator);
 
     vk::ImageCreateInfo image_create_info{
         .imageType = vk::ImageType::e2D,
@@ -430,17 +414,19 @@ void FsrPass::CreateImages(Img& img) const {
         .usage = vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eStorage,
         .initialLayout = vk::ImageLayout::eUndefined,
     };
-    img.intermediary_image.Create(image_create_info);
-    SetObjectName(device, static_cast<vk::Image>(img.intermediary_image),
-                  "FSR Intermediary Image #{}", img.id);
+    if (two_pass) {
+        img.intermediary_image.Create(image_create_info);
+        SetObjectName(device, static_cast<vk::Image>(img.intermediary_image),
+                      "FSR Intermediary Image");
+    }
     image_create_info.usage = vk::ImageUsageFlagBits::eTransferSrc |
                               vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eStorage |
                               vk::ImageUsageFlagBits::eColorAttachment;
     img.output_image.Create(image_create_info);
-    SetObjectName(device, static_cast<vk::Image>(img.output_image), "FSR Output Image #{}", img.id);
+    SetObjectName(device, static_cast<vk::Image>(img.output_image), "FSR Output Image");
 
     vk::ImageViewCreateInfo image_view_create_info{
-        .image = img.intermediary_image,
+        .image = img.output_image,
         .viewType = vk::ImageViewType::e2D,
         .format = vk::Format::eR16G16B16A16Sfloat,
         .subresourceRange{
@@ -449,15 +435,16 @@ void FsrPass::CreateImages(Img& img) const {
             .layerCount = 1,
         },
     };
-    img.intermediary_image_view = Check<"create fsr intermediary image view">(
-        device.createImageViewUnique(image_view_create_info));
-    SetObjectName(device, img.intermediary_image_view.get(), "FSR Intermediary ImageView #{}",
-                  img.id);
-
+    if (two_pass) {
+        image_view_create_info.image = img.intermediary_image;
+        img.intermediary_image_view = Check<"create fsr intermediary image view">(
+            device.createImageViewUnique(image_view_create_info));
+        SetObjectName(device, img.intermediary_image_view.get(), "FSR Intermediary ImageView");
+    }
     image_view_create_info.image = img.output_image;
     img.output_image_view =
         Check<"create fsr output image view">(device.createImageViewUnique(image_view_create_info));
-    SetObjectName(device, img.output_image_view.get(), "FSR Output ImageView #{}", img.id);
+    SetObjectName(device, img.output_image_view.get(), "FSR Output ImageView");
 }
 
 } // namespace Vulkan::HostPasses

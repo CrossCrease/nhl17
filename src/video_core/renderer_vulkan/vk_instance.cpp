@@ -685,6 +685,7 @@ void Instance::CreateAllocator() {
                                                   : VmaAllocatorCreateFlags{},
         .physicalDevice = physical_device,
         .device = *device,
+        .preferredLargeHeapBlockSize = 8_MB,
         .pVulkanFunctions = &functions,
         .instance = *instance,
         .vulkanApiVersion = TargetVulkanApiVersion,

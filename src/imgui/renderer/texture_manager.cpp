@@ -224,6 +224,11 @@ void DecodePngFile(std::filesystem::path path, Inner* core) {
     g_worker_cv.notify_one();
 }
 
+bool HasPending() {
+    std::unique_lock lk{g_upload_mtx};
+    return !g_upload_list.empty();
+}
+
 void Submit() {
     UploadJob upload;
     {

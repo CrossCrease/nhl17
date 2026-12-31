@@ -259,6 +259,9 @@ Liverpool::Task Liverpool::ProcessCeUpdate(std::span<const u32> ccb) {
             const auto* dump_const = reinterpret_cast<const PM4DumpConstRam*>(header);
             memcpy(dump_const->Address<void*>(),
                    cblock.constants_heap.data() + dump_const->Offset(), dump_const->Size());
+            if (rasterizer) {
+                rasterizer->OnGuestMemoryWrite();
+            }
             break;
         }
         case PM4ItOpcode::IncrementCeCounter: {
@@ -972,6 +975,9 @@ Liverpool::Task Liverpool::ProcessGraphics(std::span<const u32> dcb) {
                     if (dst_addr && memory && memory->IsValidMapping(dst_addr, sizeof(offset))) {
                         std::memcpy(reinterpret_cast<void*>(dst_addr),
                                     &vgt_strmout_buffer_filled_size[buf_idx], sizeof(offset));
+                        if (rasterizer) {
+                            rasterizer->OnGuestMemoryWrite();
+                        }
                     }
                 }
                 regs.cp_strmout_cntl.offset_update_done = 1;

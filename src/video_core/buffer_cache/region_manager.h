@@ -186,8 +186,9 @@ public:
             const u64 index = page / PAGES_PER_WORD;
             const u64 bit = u64{1} << (page % PAGES_PER_WORD);
             if (streak >= HOT_WRITE_STREAK && !(gpu[index] & bit) && !(hot[index] & bit)) {
-                hot[index] |= bit;
+                // ForEachCpuUploadRange reads these without the lock: fresh has to be set first.
                 hot_fresh[index] |= bit;
+                hot[index] |= bit;
             }
         }
     }
@@ -202,6 +203,17 @@ public:
         auto bounds = GetBounds(offset, size);
         if (!HasEffect<StateOp::Clear, StateOp::None, Type::CPU>(bounds)) {
             return;
+        }
+        if (hot_checked_frame == frame) {
+            // Most draws only touch hot pages that were already checked in this submission.
+            bool has_work = false;
+            IterateWords(bounds, [&](u64 index, u64 mask) {
+                const u64 settled = hot[index] & hot_checked[index] & ~hot_fresh[index];
+                has_work |= (cpu[index] & mask & ~settled) != 0;
+            });
+            if (!has_work) {
+                return;
+            }
         }
         bool update_watchers{};
         RegionBits write_prot;
