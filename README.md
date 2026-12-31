@@ -109,7 +109,10 @@ Most players never build this project. They use the [CrossCrease launcher](https
 
 For NHL 17 CUSA04326 01.00 and 01.08 on Windows, use the updated runtime and starter
 with a compatible CrossCrease server. The game receives settings during
-online checks. When a tuned match is created each player must confirm
+online checks. On update 1.08 the server can send the selected mode's
+sliders when entering its hub or starting a search. If the cached copy is
+missing, the runtime requests the complete match settings again. No
+settings take effect in the hub. When a tuned match is created each player must confirm
 the same version-specific publication and all Competitive values before setup.
 Update 1.08 has 56 settings. The base game has 55 and omits minimum pass speed.
 If confirmation fails, verify that everyone has updated. No manual

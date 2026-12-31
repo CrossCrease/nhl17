@@ -4,6 +4,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- Recover missing online slider downloads during 1.08 match setup. Keep the confirmed revision fixed until the match ends.
+
 - Add an optional `-ComputerPlays` switch for local two-client tests on CUSA04326 01.08 and 01.00. The game controls the skaters while testers use the menus.
 
 - Use a separate online settings publication for CUSA04326 01.00. Check all 55 supported values and restore the original preset after each match.

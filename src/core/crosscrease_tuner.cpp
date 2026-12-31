@@ -165,6 +165,7 @@ std::atomic<u64> base{};
 std::mutex mutex;
 const void* owner{};
 std::string match;
+std::string applied_revision;
 Values originals{};
 Values selected{};
 const void* staged_owner{};
@@ -224,6 +225,7 @@ void Restore() {
     }
     owner = nullptr;
     match.clear();
+    applied_revision.clear();
 }
 
 bool Decode(const Json& settings, Values& values) {
@@ -287,8 +289,16 @@ std::string Receive(const void* connection, std::string_view message) {
             return {};
         }
         const auto key = request.at("revision").get<std::string>();
+        if (key.empty() || (action != "apply" && action != "stage") ||
+            (owner && (owner != connection || action == "stage" || key != applied_revision))) {
+            return {};
+        }
         const bool cached = action == "apply" && !request.contains("settings");
-        if (key.empty() || (cached && (connection != staged_owner || key != revision))) {
+        if (cached && (connection != staged_owner || key != revision)) {
+            if (build == "1.08" && !owner) {
+                return Json{{"action", "fetch"}, {"nonce", request.at("nonce")},
+                            {"match", request.at("match")}, {"revision", key}}.dump();
+            }
             return {};
         }
         const auto& settings = cached ? staged : request.at("settings");
@@ -296,19 +306,17 @@ std::string Receive(const void* connection, std::string_view message) {
         if (!Decode(settings, values)) {
             return {};
         }
-        if (!cached) {
+        if (action == "stage") {
             staged = settings;
             staged_owner = connection;
             revision = key;
-        }
-        if (action == "stage") {
             LOG_WARNING(NpHandler, "Online sliders available: generation {}",
                         settings.at("generation").get<u64>());
             return {};
         }
         const auto id = request.at("match").get<std::string>();
         const auto nonce = request.at("nonce").get<std::string>();
-        if (action != "apply" || id.empty() || nonce.empty() ||
+        if (id.empty() || nonce.empty() ||
             (owner && (owner != connection || match != id || values != selected))) {
             return {};
         }
@@ -328,6 +336,7 @@ std::string Receive(const void* connection, std::string_view message) {
             }
             owner = connection;
             match = id;
+            applied_revision = key;
             selected = values;
             for (size_t i = 0; i < sliders.size(); ++i) {
                 std::atomic_ref(*targets[i].preset).store(values[i]);
@@ -343,6 +352,11 @@ std::string Receive(const void* connection, std::string_view message) {
                 return {};
             }
             actual[sliders[i].key] = v;
+        }
+        if (!cached) {
+            staged = settings;
+            staged_owner = connection;
+            revision = key;
         }
         LOG_WARNING(NpHandler, "Online sliders applied: generation {}, {} fields, cached {}",
                     settings.at("generation").get<u64>(), sliders.size(), cached);
