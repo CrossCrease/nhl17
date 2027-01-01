@@ -4,8 +4,10 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+## 0.4.28 — Do not disturb, and times in the friends chat
+
 - **F3 panel: times in the chats.** Every message shows when it was sent: the time today, "Yesterday" and the time, and the date for older messages.
-- **F3 panel: Do not disturb.** Your ID has the new switch "Do not disturb": nobody can invite you to play, friends included, and players who try are told why. A player in Do not disturb has a red status dot and "Do not disturb" in front of their status, and no VS or Invite button. Your own panel says "Do not disturb" in red next to the online count. The CrossCreaseNet friends panel is updated to 5bbf1c0. Needs the ID service with `dnd`; until it is live the switch is not shown.
+- **F3 panel: Do not disturb.** Your ID has the new switch "Do not disturb": nobody can invite you to play, friends included, and players who try are told why. A player in Do not disturb has a red status dot and "Do not disturb" in front of their status, and no VS or Invite button. Your own panel says "Do not disturb" in red next to the online count. The CrossCreaseNet friends panel is updated to 5bbf1c0.
 
 ## 0.4.27 — Smoother goal celebrations and replays, lower GPU memory use
 
