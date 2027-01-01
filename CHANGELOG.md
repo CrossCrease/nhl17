@@ -4,6 +4,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- **F3 panel: Do not disturb.** Your ID has the new switch "Do not disturb": nobody can invite you to play, friends included, and players who try are told why. A player in Do not disturb has a red status dot and "Do not disturb" in front of their status, and no VS or Invite button. Your own panel says "Do not disturb" in red next to the online count. The CrossCreaseNet friends panel is updated to 6beeee1. Needs the ID service with `dnd`; until it is live the switch is not shown.
+
 ## 0.4.27 — Smoother goal celebrations and replays, lower GPU memory use
 
 - Removed most of the remaining stutter at camera cuts. The first time a game thread touches memory next to data the GPU produced, the runtime no longer stops its GPU command thread to download that data.
