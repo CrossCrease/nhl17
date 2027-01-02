@@ -45,8 +45,11 @@ for line in args.log.read_text(encoding="utf-8", errors="replace").splitlines():
         )
         timers = tuple(map(int, waits.groups())) if waits else (None,) * 4
         recovered = re.search(r"recovered_flips=(\d+)", line)
+        distribution = re.search(r"p95_ms=([\d.]+) over_target_1ms=(\d+)", line)
         rows.append((*map(float, match.groups()), *counters, *timers,
-                     int(recovered[1]) if recovered else None))
+                     int(recovered[1]) if recovered else None,
+                     float(distribution[1]) if distribution else None,
+                     int(distribution[2]) if distribution else None))
     rate_changed = False
 if args.first > 0:
     rows = rows[:args.first]
@@ -88,6 +91,9 @@ if all(row[5] is not None for row in rows):
         "maximum_wakeup_lateness_ms": max(row[7] for row in rows),
         "maximum_present_call_ms": max(row[8] for row in rows),
     })
+if all(row[14] is not None for row in rows):
+    result["worst_sample_p95_ms"] = max(row[14] for row in rows)
+    result["frames_over_target_by_more_than_1ms"] = sum(row[15] for row in rows)
 if all(row[13] is not None for row in rows):
     result["recovered_flips"] = sum(row[13] for row in rows)
 if all(row[9] is not None for row in rows) and frames:

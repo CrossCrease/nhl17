@@ -3,6 +3,9 @@
 
 #pragma once
 
+#include <mutex>
+#include <vector>
+
 #include "common/interval_set.h"
 #include "common/types.h"
 #include "video_core/buffer_cache/buffer.h"
@@ -34,6 +37,11 @@ public:
 
     void TickFrame();
 
+    /// Keeps the memory of an image that is replaced by one of the same size for reuse.
+    void KeepSpareImage(VideoCore::UniqueImage&& image);
+
+    bool TakeSpareImage(const vk::ImageCreateInfo& image_ci, VideoCore::UniqueImage& image);
+
     void CopyBuffer(const VideoCore::Buffer* src, const VideoCore::Buffer* dst,
                     std::span<const vk::BufferCopy> copies);
 
@@ -51,8 +59,7 @@ public:
                        std::span<const vk::BufferImageCopy> download_copies);
 
     void CopyImage(VideoCore::Image* src, VideoCore::Image* dst);
-    void CopyImageWithBuffer(VideoCore::Image* src, VideoCore::Image* dst,
-                             const VideoCore::Buffer* buffer, u64 offset);
+    void CopyImageWithBuffer(VideoCore::Image* src, VideoCore::Image* dst);
     void CopyMip(VideoCore::Image* src, VideoCore::Image* dst, u32 mip, u32 slice);
 
     void CopyColorAndDepth(VideoCore::Image* src, VideoCore::Image* dst);
@@ -87,13 +94,65 @@ private:
     Scheduler& scheduler;
     std::unique_ptr<VideoCore::BlitHelper> blit_helper;
     StagingBufferPool staging_pool;
+    struct SpareImage {
+        VideoCore::UniqueImage image;
+        u64 frame;
+    };
+    std::vector<SpareImage> spare_images;
+    std::mutex spare_images_mutex;
+    u64 frame{};
     vk::UniqueDescriptorSetLayout depth_convert_set_layout;
     vk::UniquePipelineLayout depth_convert_layout;
     vk::UniquePipeline depth_convert_pipeline;
     struct BufferBarriers {
         const VideoCore::Buffer* handle;
         using AccessList = IntervalList<Interval>;
-        AccessList read_ranges;
+        struct ReadRanges {
+            static constexpr size_t MaxPending = 4096;
+            std::vector<Interval> ranges;
+            AccessList overflow;
+            Interval bounds{~0ULL, 0};
+
+            void Add(Interval range) {
+                if (range.start >= range.end) {
+                    return;
+                }
+                bounds.start = std::min(bounds.start, range.start);
+                bounds.end = std::max(bounds.end, range.end);
+                if (!ranges.empty()) {
+                    auto& last = ranges.back();
+                    if (range.start <= last.end && range.end >= last.start) {
+                        last.start = std::min(last.start, range.start);
+                        last.end = std::max(last.end, range.end);
+                        return;
+                    }
+                }
+                if (ranges.size() < MaxPending) {
+                    ranges.push_back(range);
+                } else {
+                    overflow.Add(range);
+                }
+            }
+
+            bool Overlaps(u64 start, u64 end) const {
+                if (end <= bounds.start || start >= bounds.end || start >= end) {
+                    return false;
+                }
+                if (overflow.Overlaps(start, end)) {
+                    return true;
+                }
+                return std::ranges::any_of(ranges, [=](Interval range) {
+                    return range.start < end && start < range.end;
+                });
+            }
+
+            void Clear() {
+                ranges.clear();
+                overflow.Clear();
+                bounds = {~0ULL, 0};
+            }
+        };
+        ReadRanges read_ranges;
         AccessList write_ranges;
     };
     BufferBarriers* resource{};

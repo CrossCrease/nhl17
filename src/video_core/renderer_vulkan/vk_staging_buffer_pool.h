@@ -43,6 +43,9 @@ public:
     [[nodiscard]] StagingBufferRef Request(u64 size, VideoCore::MemoryType type, u64 alignment = 0,
                                            bool deferred = false, bool unsynchronized = false);
 
+    [[nodiscard]] vk::DescriptorBufferInfo StreamDescriptor(const void* data, u64 size,
+                                                            u64 alignment);
+
     /// Releases a deferred allocation. It becomes reusable once the current tick completes.
     void FreeDeferred(const StagingBufferRef& ref);
 
@@ -67,7 +70,7 @@ private:
         bool held;
     };
 
-    static constexpr size_t NUM_TYPES = 3;
+    static constexpr size_t NUM_TYPES = static_cast<size_t>(VideoCore::MemoryType::Stream) + 1;
 
     StagingBufferRef RequestFromRing(Ring& ring, u64 size, u64 alignment,
                                      VideoCore::MemoryType type, bool unsynchronized);

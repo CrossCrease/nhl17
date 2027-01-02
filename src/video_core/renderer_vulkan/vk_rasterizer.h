@@ -82,6 +82,7 @@ public:
     u64 Flush();
     void Finish();
     void OnSubmit();
+    void OnGuestMemoryWrite();
     void OnFence();
 
     PipelineCache& GetPipelineCache() {
@@ -160,9 +161,27 @@ private:
         bool array{};
         bool storage{};
         VideoCore::ImageViewInfo view{};
+        VideoCore::ImageId sampled_image{};
+        vk::ImageView sampled_view{};
+        u64 mapping_generation{};
     };
     std::vector<TextureKey> texture_keys;
     std::vector<ImageBinding> image_bindings;
+    struct ColorKey {
+        AmdGpu::ColorBuffer buffer;
+        AmdGpu::CbDbExtent hint;
+        u64 generation{};
+    };
+    struct DepthKey {
+        AmdGpu::DepthBuffer buffer;
+        AmdGpu::DepthView view;
+        AmdGpu::DepthControl control;
+        AmdGpu::CbDbExtent hint;
+        VAddr htile{};
+        u64 generation{};
+    };
+    std::array<ColorKey, AmdGpu::NUM_COLOR_BUFFERS> color_keys{};
+    DepthKey depth_key{};
     std::array<ImageBinding, AmdGpu::NUM_COLOR_BUFFERS> cb_descs;
     ImageBinding db_desc;
 
@@ -188,8 +207,17 @@ private:
     /// generation is unchanged; consecutive draws mostly repeat them.
     vk::Pipeline bound_graphics_pipeline{};
     u32 bound_pipeline_generation{~0U};
-    VertexInputs<vk::VertexInputAttributeDescription2EXT> bound_vertex_attributes;
-    VertexInputs<vk::VertexInputBindingDescription2EXT> bound_vertex_bindings;
+    struct VertexLayout {
+        u32 stride;
+        u32 data_format;
+        u32 num_format;
+        u32 step_rate;
+
+        bool operator==(const VertexLayout&) const = default;
+    };
+    VertexInputs<VertexLayout> bound_vertex_layout;
+    u32 bound_step_rate_0{};
+    u32 bound_step_rate_1{};
     u32 bound_vertex_input_generation{~0U};
 };
 

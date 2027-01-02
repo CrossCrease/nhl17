@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cstring>
 
 #include "common/alignment.h"
 #include "common/assert.h"
@@ -18,10 +19,10 @@ using VideoCore::MemoryType;
 
 namespace {
 
-constexpr u64 RING_IDLE_FRAMES = 300;
+constexpr u64 RING_IDLE_FRAMES = 90;
 constexpr u64 LARGE_IDLE_FRAMES = 120;
 constexpr u64 LARGE_MIN_GRANULARITY = 64_KB;
-constexpr u64 BLOCK_SIZE = 16_MB;
+constexpr u64 BLOCK_SIZE = 8_MB;
 
 u64 RoundAllocationSize(u64 size) {
     const u64 step = std::max(std::bit_floor(size) / 4, LARGE_MIN_GRANULARITY);
@@ -34,6 +35,18 @@ StagingBufferPool::StagingBufferPool(const Instance& instance_, Scheduler& sched
     : instance{instance_}, scheduler{scheduler_} {}
 
 StagingBufferPool::~StagingBufferPool() = default;
+
+vk::DescriptorBufferInfo StagingBufferPool::StreamDescriptor(const void* data, u64 size,
+                                                             u64 alignment) {
+    const auto stream = Request(size, MemoryType::Stream, alignment);
+    if (data) {
+        std::memcpy(stream.mapped, data, size);
+    } else {
+        std::memset(stream.mapped, 0, size);
+    }
+    stream.Flush();
+    return {stream.buffer->Handle(), stream.offset, size};
+}
 
 StagingBufferRef StagingBufferPool::Request(u64 size, MemoryType type, u64 alignment, bool deferred,
                                             bool unsynchronized) {
@@ -49,7 +62,9 @@ StagingBufferRef StagingBufferPool::RequestFromRing(Ring& ring, u64 size, u64 al
     Block* best{};
     u64 best_offset{};
     for (size_t i = 0; i < ring.blocks.size(); ++i) {
-        const size_t index = (ring.current + i) % ring.blocks.size();
+        const size_t position = ring.current + i;
+        const size_t index =
+            position < ring.blocks.size() ? position : position - ring.blocks.size();
         Block* block = &ring.blocks[index];
         if (const auto offset = block->buffer->Reserve(size, alignment, false)) {
             ring.current = index;
@@ -187,7 +202,7 @@ void StagingBufferPool::PublishStats() const {
         return;
     }
     static constexpr std::array<const char*, NUM_TYPES> names = {"DeviceLocal", "HostUncached",
-                                                                 "HostCached"};
+                                                                 "HostCached", "Stream"};
     GpuMemoryGroup group{.name = "Staging"};
     for (size_t i = 0; i < NUM_TYPES; ++i) {
         u64 bytes = 0;

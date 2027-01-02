@@ -16,6 +16,37 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
   `$XDG_RUNTIME_DIR/shadps4-pad-<pid>.sock` (owner only), with the same commands as the Windows
   named pipe, so test automation can press buttons without window focus. Windows is unchanged.
 
+## 0.4.29 — Website codes in the F3 friends panel
+
+- Press **F3**, select the person icon and choose **Make website code**. Use the code once within five minutes to sign in on crosscrease.com and comment on NHL 27 rosters.
+- The friends list and the Join CrossCreaseNet card now show **NHL 24 (ICEHOUSE)**. Both changes use the shared CrossCreaseNet panel at 30c4e98.
+
+## 0.4.28 — Do not disturb, and times in the friends chat
+
+- **F3 panel: times in the chats.** Every message shows when it was sent: the time today, "Yesterday" and the time, and the date for older messages.
+- **F3 panel: Do not disturb.** Your ID has the new switch "Do not disturb": nobody can invite you to play, friends included, and players who try are told why. A player in Do not disturb has a red status dot and "Do not disturb" in front of their status, and no VS or Invite button. Your own panel says "Do not disturb" in red next to the online count. The CrossCreaseNet friends panel is updated to 5bbf1c0.
+
+## 0.4.27 — Smoother goal celebrations and replays, lower GPU memory use
+
+- Removed most of the remaining stutter at camera cuts. The first time a game thread touches memory next to data the GPU produced, the runtime no longer stops its GPU command thread to download that data.
+- Textures of goal celebrations and replays stay loaded between goals, so the camera cut no longer reloads 150 to 245 MB of textures in one frame. Peak GPU memory stays below 2 GB.
+- Fewer short stutters at the camera cut into goal celebrations and replays. Game threads no longer wait for the GPU on memory pages where the game only uses the data next to a small GPU-written value.
+- Goal celebrations hold 60 FPS more steadily. The runtime no longer allocates two full-screen images every frame and no longer waits for the previous GPU submission on each flush.
+- Smoother goal celebrations and opening shots. Game threads no longer wait for the GPU when they write next to data the GPU produced, and draws within one batch reuse their small buffer copies.
+- Reduced CPU work during busy arena shots and queued texture conversions and copies during camera changes. Smaller GPU allocations and revised texture retention help control memory use. Frame diagnostics now report large texture uploads.
+- Reduced CPU work on busy arena and celebration shots by reusing graphics lookups and simplifying buffer tracking. Late gameplay frames can recover within the refresh interval.
+- Added frame-time percentiles and counts of frames over budget to performance diagnostics.
+- Both FSR modes now smooth jersey outlines at all output resolutions, including 1080p and smaller windows. The filter preserves more contrast in thin lettering.
+- Reduced GPU memory use during loading, play and replays. Temporary image copies now
+  use the space they need and upload buffers grow on demand. Older textures can be
+  reclaimed without downloading them from the GPU.
+- FSR 1 reuses its working image between frames and only allocates a second image
+  when upscaling and sharpening run together.
+- Improved frame pacing during demanding camera cuts at 60 Hz. Late frames have more
+  time to reach the screen and the following frame is spaced out to avoid a double flip.
+
+- Reduced Vulkan memory use by allocating shader address tables only when needed and
+  using smaller memory blocks. Resolution and texture quality are unchanged.
 - Fixed invalid Vulkan shader inputs on draws without a fragment shader and passed the window
   instance when creating the Windows surface. Updated the shader inspection tool for newer caches.
 - Guarded frame reuse before the first frame and when resizing or switching display modes.
@@ -26,8 +57,12 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
   pipelines are rebuilt on first use after the update. The reported device resets remain under investigation.
 - Failed GPU submissions and waits now report the error instead of waiting indefinitely for work
   that cannot finish. A lost device still requires a restart.
+- Fixed a possible crash in the jersey editor on graphics cards with little memory. When memory ran low, an old
+  picture could be written over memory the game had already used for something else (probable cause of report #177).
 - Let Windows handle recoverable access violations on host threads. Crash files now include the
   game version and load address when available, even if the player sends no log.
+
+## 0.4.26 — Borderless full screen by default
 
 - The game opens in borderless full screen instead of a small window. Choose **Windowed** under **Display mode** in the launcher (`-Display windowed`) for a 1280x720 window. **F11** still
   switches while you play.
