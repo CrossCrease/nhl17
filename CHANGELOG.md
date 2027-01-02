@@ -4,6 +4,8 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- F3 shows the time remaining on website codes for up to 15 minutes. A new code replaces the previous one.
+
 ## 0.4.29 — Website codes in the F3 friends panel
 
 - Press **F3**, select the person icon and choose **Make website code**. Use the code once within five minutes to sign in on crosscrease.com and comment on NHL 27 rosters.
