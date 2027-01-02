@@ -4,6 +4,9 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 ## Unreleased
 
+- **F3 website codes.** Open the person icon, choose **Make website code** and enter
+  the one-time code on crosscrease.com within five minutes. Shared panel 30c4e98.
+
 - **F3 panel: NHL 24 (ICEHOUSE).** Friends who play NHL 24 on ICEHOUSE show as "NHL 24 (ICEHOUSE)" instead of
   "NHL 24-icehouse", and the Join CrossCreaseNet card names the game. The CrossCreaseNet friends panel is updated to c93180f.
 
