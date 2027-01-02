@@ -122,6 +122,12 @@ These modes are playable online on the CrossCrease server:
 
 CrossCrease never includes or downloads game files, console firmware, keys or saves.
 
+### Direct connections in one-on-one games
+
+One-on-one online games start on the CrossCrease relay. While the game loads, the runtime measures the direct way to the other player and the way over the relay, and uses the direct one if it is faster. If it stops working, the game goes back to the relay. Players open no ports, and both need a version with this feature.
+
+With a direct connection, the two players' programs learn each other's public IP address. Over the relay they do not. The runtime does not show or log it.
+
 ### Frame rate, image quality and controller response
 
 On NHL 17 1.00 and 1.08 at 60 Hz, CrossCrease targets 60 FPS throughout the match, including arena introductions, stoppages and replays. The front end keeps the game's pacing. Detection follows the two match archives, so it includes in-match overlays. It cannot add new motion to prerecorded footage. Set `CROSSCREASE_MATCH_60=0` before launch to compare with native pacing. Other game versions and refresh settings keep their native divisors.

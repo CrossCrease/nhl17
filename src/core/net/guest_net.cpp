@@ -5,6 +5,7 @@
 #include <array>
 #include <atomic>
 #include <bit>
+#include <cstring>
 #include <memory>
 #include <mutex>
 #include <unordered_map>
@@ -13,6 +14,7 @@
 #include <vector>
 
 #include "core/desync.h"
+#include "core/net/direct_path.h"
 #include "core/net/guest_net.h"
 #include "core/net/p2p_transport.h"
 
@@ -697,6 +699,62 @@ static u16 PortOf(const sockaddr* addr, socklen_t len) {
     return 0;
 }
 
+static Direct::Endpoint ToEndpoint(const sockaddr* addr) {
+    const auto* in = reinterpret_cast<const sockaddr_in*>(addr);
+    return {ntohl(in->sin_addr.s_addr), ntohs(in->sin_port)};
+}
+
+static sockaddr_in FromEndpoint(Direct::Endpoint endpoint) {
+    sockaddr_in in{};
+    in.sin_family = AF_INET;
+    in.sin_addr.s_addr = htonl(endpoint.ip);
+    in.sin_port = htons(endpoint.port);
+    return in;
+}
+
+// Sends from the game's own socket, so that the router uses the same mapping, while it is open.
+static Direct::Sender DirectSender(const std::shared_ptr<GuestSocket>& s) {
+    return [weak = std::weak_ptr{s}](std::span<const u8> packet, Direct::Endpoint to) {
+        const auto socket = weak.lock();
+        const auto in = FromEndpoint(to);
+        return socket && Host::SendTo(socket->native, packet.data(), packet.size(), 0,
+                                      reinterpret_cast<const sockaddr*>(&in), sizeof(in))
+                                 .error == Error::Ok;
+    };
+}
+
+// One datagram for the game. Those of the direct path itself are skipped, at most 64 in one go.
+static Host::IoResult ReceiveDatagram(Direct::Path& path, s32 id, const GuestSocket& s, void* buf,
+                                      size_t len, int flags, sockaddr* addr, socklen_t* addr_len) {
+    for (int skipped = 0; skipped < 64; ++skipped) {
+        sockaddr_storage source{};
+        socklen_t size = sizeof(source);
+        const auto io =
+            Host::RecvFrom(s.native, buf, len, flags, reinterpret_cast<sockaddr*>(&source), &size);
+        if (io.error != Error::Ok) {
+            return io;
+        }
+        if (source.ss_family == AF_INET) {
+            auto from = ToEndpoint(reinterpret_cast<const sockaddr*>(&source));
+            if (path.OnReceive(id, {static_cast<const u8*>(buf), static_cast<size_t>(io.value)},
+                               from)) {
+                if (flags & MSG_PEEK) { // it is still in the queue
+                    Host::RecvFrom(s.native, buf, len, flags & ~MSG_PEEK, nullptr, nullptr);
+                }
+                continue;
+            }
+            const auto in = FromEndpoint(from);
+            std::memcpy(&source, &in, sizeof(in));
+        }
+        if (addr != nullptr && addr_len != nullptr) {
+            std::memcpy(addr, &source, std::min<size_t>(*addr_len, size));
+            *addr_len = size;
+        }
+        return io;
+    }
+    return {0, Error::WouldBlock};
+}
+
 NetResult SocketConnect(s32 id, const sockaddr* addr, socklen_t len) {
     const auto s = g_objects.Get<GuestSocket>(id);
     if (!s) {
@@ -817,6 +875,15 @@ NetResult SocketSendTo(s32 id, const void* buf, size_t len, int host_flags, bool
             // FreeBSD gives EACCES without SO_BROADCAST. macOS would say EHOSTUNREACH.
             return NetResult::Fail(Error::Acces);
         }
+        sockaddr_in direct{};
+        if (auto* path = Direct::g_path.load(); path && s->type == SOCK_DGRAM &&
+                                                addr != nullptr && addr->sa_family == AF_INET &&
+                                                Direct::IsRelayPort(PortOf(addr, addr_len))) {
+            direct =
+                FromEndpoint(path->OnSend(id, ToEndpoint(addr), [&] { return DirectSender(s); }));
+            addr = reinterpret_cast<const sockaddr*>(&direct);
+            addr_len = sizeof(direct);
+        }
         const auto io = Host::SendTo(s->native, buf, len, host_flags, addr, addr_len);
         if (s->type == SOCK_DGRAM && io.error == Error::Ok && CrossCrease::Desync::armed.load()) {
             CrossCrease::Desync::Datagram('s', buf, io.value);
@@ -858,9 +925,11 @@ NetResult SocketRecvFrom(s32 id, void* buf, size_t len, int host_flags, bool don
     auto* bytes = static_cast<u8*>(buf);
     return ReceiveAll(len, blocking && waitall && s->type == SOCK_STREAM, [&](size_t got) {
         return RunBlocking(*s, Side::Recv, Host::Readable, deadline, blocking, [&] {
+            auto* path = s->type == SOCK_DGRAM ? Direct::g_path.load() : nullptr;
             const auto io =
-                Host::RecvFrom(s->native, bytes + got, len - got, host_flags,
-                               got == 0 ? addr : nullptr, got == 0 ? addr_len : nullptr);
+                path ? ReceiveDatagram(*path, id, *s, buf, len, host_flags, addr, addr_len)
+                     : Host::RecvFrom(s->native, bytes + got, len - got, host_flags,
+                                      got == 0 ? addr : nullptr, got == 0 ? addr_len : nullptr);
             if (s->type == SOCK_DGRAM && io.error == Error::Ok && !(host_flags & MSG_PEEK) &&
                 CrossCrease::Desync::armed.load()) {
                 CrossCrease::Desync::Datagram('r', bytes + got, io.value);
