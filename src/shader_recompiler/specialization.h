@@ -90,8 +90,8 @@ struct StageSpecialization {
     Backend::Bindings start{};
 
     StageSpecialization() = default;
-    StageSpecialization(const Info& info_, RuntimeInfo runtime_info_, const Profile& profile_,
-                        Backend::Bindings start_)
+    StageSpecialization(const Info& info_, const RuntimeInfo& runtime_info_,
+                        const Profile& profile_, Backend::Bindings start_)
         : info{&info_}, runtime_info{runtime_info_}, start{start_} {
         if (info_.sw_stage == SwStage::Vertex && Gcn::ParseFetchShader(info_, fetch_shader_data)) {
             // Specialize shader on VS input number types to follow spec.
@@ -193,6 +193,15 @@ struct StageSpecialization {
             return false;
         }
 
+        // For VS which only generates geometry and doesn't have any inputs, its start
+        // bindings still may change as they depend on previously processed FS. The check below
+        // handles this case and prevents generation of redundant permutations. This is also safe
+        // for other types of shaders with no bindings.
+        const bool has_bindings = !buffers.empty() || !images.empty() || !samplers.empty();
+        if (has_bindings && start != other.start) {
+            return false;
+        }
+
         if (vs_attribs != other.vs_attribs) {
             return false;
         }
@@ -209,16 +218,8 @@ struct StageSpecialization {
             return false;
         }
 
-        // For VS which only generates geometry and doesn't have any inputs, its start
-        // bindings still may change as they depend on previously processed FS. The check below
-        // handles this case and prevents generation of redundant permutations. This is also safe
-        // for other types of shaders with no bindings.
-        if (buffers.empty() && images.empty() && samplers.empty()) {
+        if (!has_bindings) {
             return true;
-        }
-
-        if (start != other.start) {
-            return false;
         }
 
         u32 binding{};

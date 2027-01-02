@@ -135,6 +135,14 @@ public:
     /// Retrieves the image handle of the image with the provided attributes.
     [[nodiscard]] ImageId FindImage(ImageDesc& desc, bool exact_fmt = false);
 
+    void TouchImage(Image& image) {
+        image_lru_cache.Touch(image, gc_tick);
+    }
+
+    u64 MappingGeneration() const {
+        return mapping_generation;
+    }
+
     /// Retrieves image whose address matches provided
     [[nodiscard]] ImageId FindImageFromRange(VAddr address, size_t size, bool ensure_valid = true);
 
@@ -386,19 +394,16 @@ private:
     void UnregisterMeta(VAddr address, u64 owner_uid);
 
     /// Removes the image and any views/surface metas that reference it.
-    void DeleteImage(ImageId image_id);
-
-    /// Touch the image in the LRU cache.
-    void TouchImage(Image& image);
+    void DeleteImage(ImageId image_id, bool keep_spare = false);
 
     /// Removes image from the cache and schedules it for deletion.
-    void FreeImage(ImageId image_id) {
+    void FreeImage(ImageId image_id, bool keep_spare = false) {
         {
             std::scoped_lock lk{slot_images[image_id].mutex};
             UntrackImage(image_id);
         }
         UnregisterImage(image_id);
-        DeleteImage(image_id);
+        DeleteImage(image_id, keep_spare);
     }
 
     void GarbageCollectImages();
@@ -418,6 +423,11 @@ private:
     BlitHelper blit_helper;
     TileManager tile_manager;
     absl::flat_hash_map<u64, SamplerId> samplers;
+    struct RecentSampler {
+        u64 hash{};
+        vk::Sampler handle{};
+    };
+    std::array<RecentSampler, 64> recent_samplers{};
     absl::flat_hash_set<ImageId> download_images;
     u64 total_used_memory = 0;
     u64 trigger_gc_memory = 0;
@@ -427,7 +437,13 @@ private:
     u64 trigger_gc_samplers = 0;
     u64 pressure_gc_samplers = 0;
     u64 critical_gc_samplers = 0;
+    bool log_uploads{};
+    u64 upload_bytes{};
+    u64 upload_count{};
+    u64 fresh_upload_count{};
+    u64 trimmed_images{};
     u64 gc_tick = 0;
+    u64 mapping_generation = 1;
     Common::LRUCache<Image> image_lru_cache;
     Common::LRUCache<Sampler> sampler_lru_cache;
     const bool readback_linear_images;

@@ -66,9 +66,11 @@ TextureCache::TextureCache(const Vulkan::Instance& instance_, Vulkan::Scheduler&
     : instance{instance_}, scheduler{scheduler_}, runtime{runtime_}, liverpool{liverpool_},
       buffer_cache{buffer_cache_}, page_manager{page_manager_}, slot_images{MAX_IMAGES},
       slot_image_views{MAX_IMAGE_VIEWS}, slot_samplers{MAX_SAMPLERS},
-      blit_helper{instance, scheduler},
-      tile_manager{instance, scheduler, runtime, buffer_cache.GetStreamBuffer()},
+      blit_helper{instance, scheduler}, tile_manager{instance, scheduler, runtime},
       readback_linear_images{EmulatorSettings.IsReadbackLinearImagesEnabled()} {
+
+    const auto* stats = std::getenv("SHADPS4_LOG_FRAME_STATS");
+    log_uploads = stats && std::string_view{stats} == "1";
 
     u32 max_samplers = instance.GetMaxSamplerAllocationCount();
     trigger_gc_samplers = max_samplers * 3 / 4;
@@ -202,11 +204,27 @@ void TextureCache::DownloadImageMemory(ImageId image_id, DownloadMemoryFlags fla
 
     tile_manager.TileImage(image, buffer_copies, download.buffer, download.offset);
 
-    const auto write_data = [this, image_addr, copy_size, download, discard_buffer_cache, is_sync] {
+    const auto write_data = [this, image_id, image_addr, copy_size, download, discard_buffer_cache,
+                             is_sync] {
         download.Invalidate();
-        Core::Memory::Instance()->TryWriteBacking(std::bit_cast<u8*>(image_addr), download.mapped,
-                                                  copy_size);
+        bool written = true;
         if (discard_buffer_cache) {
+            // The guest may have reused the memory while the GPU was copying the image. Its data
+            // is newer than the image then, and must not be overwritten. A guest write that comes
+            // during the copy below faults, waits for the lock and lands after it.
+            Image& image = slot_images[image_id];
+            std::scoped_lock lk{image.mutex};
+            MarkDirtyIfEdgesModified(image);
+            written = image.HasGpuValidData();
+            if (written) {
+                Core::Memory::Instance()->TryWriteBacking(std::bit_cast<u8*>(image_addr),
+                                                          download.mapped, copy_size);
+            }
+        } else {
+            Core::Memory::Instance()->TryWriteBacking(std::bit_cast<u8*>(image_addr),
+                                                      download.mapped, copy_size);
+        }
+        if (discard_buffer_cache && written) {
             buffer_cache.UnmarkRegionAsGpuModified(image_addr, copy_size, true);
         }
         if (!is_sync) {
@@ -300,6 +318,14 @@ void TextureCache::UnmapMemory(VAddr cpu_addr, size_t size) {
     SmallVector<ImageId, 16> deleted_images;
     ForEachImageInRegion(cpu_addr, size, [&](ImageId id, Image&) { deleted_images.push_back(id); });
     for (const ImageId id : deleted_images) {
+        Image& image = slot_images[id];
+        if (True(image.flags & ImageFlagBits::PendingRemoval)) {
+            // The garbage collector is about to free this image. Only stop its write back.
+            std::scoped_lock lk{image.mutex};
+            image.flags |= ImageFlagBits::CpuDirty;
+            UntrackImage(id);
+            continue;
+        }
         // TODO: Download image data back to host.
         FreeImage(id);
     }
@@ -370,8 +396,8 @@ ImageId TextureCache::ResolveDepthOverlap(const ImageInfo& requested_info, Bindi
         new_image.info.meta_info.htile_clear_mask = 0;
         runtime.CopyColorAndDepth(&cache_image, &new_image);
 
-        // Free the cache image.
-        FreeImage(cache_image_id);
+        // The guest may switch between both formats every frame.
+        FreeImage(cache_image_id, true);
         return new_image_id;
     }
 
@@ -999,6 +1025,11 @@ void TextureCache::RefreshImage(Image& image) {
     }
 
     runtime.UploadImage(&image, buffer, image_copies);
+    if (log_uploads) {
+        upload_bytes += image.info.guest_size;
+        ++upload_count;
+        fresh_upload_count += image.registered_tick == gc_tick;
+    }
 
     MarkDirtyIfUnprotected(image);
 }
@@ -1008,6 +1039,10 @@ vk::Sampler TextureCache::GetSampler(const AmdGpu::Sampler& sharp,
                                      const bool is_depth) {
     // Compare and plain uses of one S# need separate samplers.
     const u64 hash = HashCombine(XXH3_64bits(&sharp, sizeof(sharp)), is_depth);
+    auto& recent = recent_samplers[hash % recent_samplers.size()];
+    if (recent.handle && recent.hash == hash) {
+        return recent.handle;
+    }
     const auto [it, new_sampler] = samplers.try_emplace(hash);
     if (new_sampler) {
         it->second = slot_samplers.Insert(instance, sharp, border_color_base, is_depth);
@@ -1018,20 +1053,23 @@ vk::Sampler TextureCache::GetSampler(const AmdGpu::Sampler& sharp,
 
     Sampler& sampler = slot_samplers[it->second];
     sampler_lru_cache.Touch(sampler, gc_tick);
+    recent = {hash, sampler.Handle()};
     return sampler.Handle();
 }
 
 void TextureCache::RegisterImage(ImageId image_id) {
+    ++mapping_generation;
     Image& image = slot_images[image_id];
     ASSERT_MSG(False(image.flags & ImageFlagBits::Registered),
                "Trying to register an already registered image");
     image.flags |= ImageFlagBits::Registered;
     image.memory_usage_counter = &total_used_memory;
     total_used_memory += Common::AlignUp(image.SizeBytes(), 1024);
+    image.registered_tick = gc_tick;
     image_lru_cache.Insert(image, gc_tick);
     const auto& info = image.info;
     ASSERT_MSG((info.guest_address & 0xff) == 0, "Trying to register an unaligned image");
-    ForEachPage(info.guest_address, info.guest_size, [this, image_id, info](u64 page) {
+    ForEachPage(info.guest_address, info.guest_size, [this, image_id, &info](u64 page) {
         page_table[page].entries.emplace_back(BucketEntry{
             .key = u32(info.guest_address >> 8),
             .size = info.guest_size,
@@ -1041,6 +1079,7 @@ void TextureCache::RegisterImage(ImageId image_id) {
 }
 
 void TextureCache::UnregisterImage(ImageId image_id) {
+    ++mapping_generation;
     Image& image = slot_images[image_id];
     ASSERT_MSG(True(image.flags & ImageFlagBits::Registered),
                "Trying to unregister an already unregistered image");
@@ -1182,7 +1221,13 @@ void TextureCache::GarbageCollectImages() {
     if (instance.CanReportMemoryUsage()) {
         total_used_memory = instance.GetDeviceMemoryUsage();
     }
-    if (total_used_memory < trigger_gc_memory) {
+    // On large heaps, reclaim cold images that need no readback between pressure passes.
+    // Retain reusable sampled images across camera cuts while the heap has headroom.
+    constexpr u64 cold_age = 180;
+    constexpr u64 reuse_age = 5400;
+    constexpr u64 reuse_budget = 1960_MB;
+    const bool trim_cold = total_used_memory < trigger_gc_memory;
+    if (trim_cold && (total_used_memory < 1_GB || gc_tick % 8 != 0 || gc_tick < cold_age)) {
         return;
     }
     bool pressured = false;
@@ -1191,17 +1236,32 @@ void TextureCache::GarbageCollectImages() {
     size_t num_deletions = 0;
     boost::container::small_vector<ImageId, 8> download_queue;
     boost::container::small_vector<ImageId, 8> maybe_download;
+    // Memory of the images that are freed once they are written back.
+    u64 pending_size = 0;
+    const auto used_memory = [&] { return total_used_memory - pending_size; };
 
     const auto configure = [&](bool allow_aggressive) {
-        pressured = total_used_memory >= pressure_gc_memory;
-        aggresive = allow_aggressive && total_used_memory >= critical_gc_memory;
-        ticks_to_destroy = aggresive ? 160 : pressured ? 80 : 16;
+        pressured = used_memory() >= pressure_gc_memory;
+        aggresive = allow_aggressive && used_memory() >= critical_gc_memory;
+        ticks_to_destroy = trim_cold ? cold_age : aggresive ? 160 : pressured ? 80 : 16;
         ticks_to_destroy = std::min(ticks_to_destroy, gc_tick);
         num_deletions = aggresive ? 40 : pressured ? 20 : 10;
     };
     const auto clean_up = [&](Image& image) {
         if (num_deletions == 0) {
             return true;
+        }
+        if (True(image.flags & ImageFlagBits::PendingRemoval)) {
+            return false;
+        }
+        if (trim_cold && total_used_memory < reuse_budget && image.usage.texture &&
+            !image.usage.render_target && !image.usage.storage &&
+            image.tick > image.registered_tick && False(image.flags & ImageFlagBits::Dirty) &&
+            gc_tick - image.tick < reuse_age) {
+            return false;
+        }
+        if (trim_cold && image.HasGpuValidData()) {
+            return false;
         }
         // An edge write means the guest reused the memory, so the image is freed without download.
         MarkDirtyIfEdgesModified(image);
@@ -1212,8 +1272,14 @@ void TextureCache::GarbageCollectImages() {
         --num_deletions;
         const auto image_id = slot_images.GetSlotId(image);
         if (download) {
-            UntrackImage(image_id);
-            UnregisterImage(image_id);
+            // Keep the image registered and its pages watched until it is written back, so that
+            // a guest write in the meantime is noticed.
+            {
+                std::scoped_lock lk{image.mutex};
+                image.flags |= ImageFlagBits::PendingRemoval;
+            }
+            TrackImage(image_id);
+            pending_size += Common::AlignUp(image.SizeBytes(), 1024);
             if (image.gpu_hash != 0) {
                 buffer_cache.ReadMemory(image.info.guest_address, image.info.guest_size, false,
                                         true, true);
@@ -1222,15 +1288,18 @@ void TextureCache::GarbageCollectImages() {
                 download_queue.push_back(image_id);
             }
         } else {
+            if (log_uploads) {
+                ++trimmed_images;
+            }
             FreeImage(image_id);
         }
-        if (total_used_memory < critical_gc_memory) {
+        if (used_memory() < critical_gc_memory) {
             if (aggresive) {
                 num_deletions >>= 2;
                 aggresive = false;
                 return false;
             }
-            if (pressured && total_used_memory < pressure_gc_memory) {
+            if (pressured && used_memory() < pressure_gc_memory) {
                 num_deletions >>= 1;
                 pressured = false;
             }
@@ -1242,7 +1311,7 @@ void TextureCache::GarbageCollectImages() {
     configure(false);
     image_lru_cache.ForEachItemBelow(gc_tick - ticks_to_destroy, clean_up);
 
-    if (total_used_memory >= critical_gc_memory) {
+    if (used_memory() >= critical_gc_memory) {
         // If we are still over the critical limit, run an aggressive GC
         configure(true);
         image_lru_cache.ForEachItemBelow(gc_tick - ticks_to_destroy, clean_up);
@@ -1260,7 +1329,7 @@ void TextureCache::GarbageCollectImages() {
             if (image.gpu_hash == hash) {
                 download_queue.push_back(image_id);
             } else {
-                DeleteImage(image_id);
+                FreeImage(image_id);
             }
         }
     }
@@ -1282,7 +1351,7 @@ void TextureCache::GarbageCollectImages() {
     }
 
     for (const auto& image_id : download_queue) {
-        DeleteImage(image_id);
+        FreeImage(image_id);
     }
 }
 
@@ -1328,15 +1397,27 @@ void TextureCache::GarbageCollectSamplers() {
 
 void TextureCache::RunGarbageCollector() {
     GarbageCollectImages();
+    if (log_uploads && upload_count) {
+        if (upload_bytes >= 4_MB || upload_count >= 64) {
+            const auto now = std::chrono::steady_clock::now().time_since_epoch();
+            LOG_INFO(Render,
+                     "Texture burst: at_ms={:.3f} tick={} uploads={} source_bytes={} heap_bytes={} "
+                     "registered_this_tick={} trimmed_since_burst={}",
+                     std::chrono::duration<double, std::milli>(now).count(), gc_tick, upload_count,
+                     upload_bytes, instance.CanReportMemoryUsage() ? total_used_memory : 0,
+                     fresh_upload_count, trimmed_images);
+            trimmed_images = 0;
+        }
+        upload_bytes = 0;
+        upload_count = 0;
+        fresh_upload_count = 0;
+    }
+    recent_samplers.fill({});
     GarbageCollectSamplers();
     ++gc_tick;
 }
 
-void TextureCache::TouchImage(Image& image) {
-    image_lru_cache.Touch(image, gc_tick);
-}
-
-void TextureCache::DeleteImage(ImageId image_id) {
+void TextureCache::DeleteImage(ImageId image_id, bool keep_spare) {
     Image& image = slot_images[image_id];
     ASSERT_MSG(image.IsUntracked(), "Image was not untracked");
     ASSERT_MSG(False(image.flags & ImageFlagBits::Registered), "Image was not unregistered");
@@ -1361,11 +1442,14 @@ void TextureCache::DeleteImage(ImageId image_id) {
     }
 
     // Reclaim image and any image views it references.
-    scheduler.DeferOperation([this, image_id] {
+    scheduler.DeferOperation([this, image_id, keep_spare] {
         Image& image = slot_images[image_id];
         for (auto& backing : image.backing_images) {
             for (const ImageViewId image_view_id : backing.image_view_ids) {
                 slot_image_views.Erase(image_view_id);
+            }
+            if (keep_spare) {
+                runtime.KeepSpareImage(std::move(backing.image));
             }
         }
         slot_images.Erase(image_id);

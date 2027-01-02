@@ -205,8 +205,10 @@ Image::Image(const Vulkan::Instance& instance, Vulkan::Runtime& runtime_,
 
     backing = &backing_images.emplace_back();
     backing->num_samples = info.num_samples;
-    backing->image = UniqueImage{instance.GetDevice(), instance.GetAllocator()};
-    backing->image.Create(image_ci);
+    if (!runtime->TakeSpareImage(image_ci, backing->image)) {
+        backing->image = UniqueImage{instance.GetDevice(), instance.GetAllocator()};
+        backing->image.Create(image_ci);
+    }
 
     Vulkan::SetObjectName(instance.GetDevice(), GetImage(),
                           "Image {}x{}x{} {} {} {:#x}:{:#x} L:{} M:{} S:{}", info.size.width,

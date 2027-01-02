@@ -3,7 +3,6 @@
 
 #include <cstring>
 #include "common/debug.h"
-#include "video_core/command_profile.h"
 #include "core/debug_state.h"
 #include "core/emulator_settings.h"
 #include "core/memory.h"
@@ -12,6 +11,7 @@
 #include "video_core/amdgpu/liverpool.h"
 #include "video_core/buffer_cache/buffer.h"
 #include "video_core/buffer_cache/buffer_cache.h"
+#include "video_core/command_profile.h"
 #include "video_core/renderer_vulkan/liverpool_to_vk.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_pipeline_cache.h"
@@ -19,6 +19,7 @@
 #include "video_core/renderer_vulkan/vk_runtime.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
 #include "video_core/renderer_vulkan/vk_shader_hle.h"
+#include "video_core/renderer_vulkan/vk_staging_buffer_pool.h"
 #include "video_core/texture_cache/image_view.h"
 #include "video_core/texture_cache/texture_cache.h"
 
@@ -114,6 +115,14 @@ void Rasterizer::PrepareRenderState(const GraphicsPipeline* pipeline) {
         LOG_WARNING(Render_Vulkan, "Color buffers require gamma correction");
     }
 
+    const auto exact_target = [&](const ImageBinding& target) {
+        const auto& actual = texture_cache.GetImage(target.image_id).info;
+        const auto& requested = target.desc.info;
+        return actual.guest_address == requested.guest_address &&
+               actual.guest_size == requested.guest_size && actual.size == requested.size &&
+               actual.type == requested.type && actual.pixel_format == requested.pixel_format &&
+               actual.resources.Contains(requested.resources);
+    };
     const bool skip_cb_binding =
         regs.color_control.mode == AmdGpu::ColorControl::OperationMode::Disable;
     for (s32 cb = 0; cb < std::bit_width(key.mrt_mask); ++cb) {
@@ -125,8 +134,19 @@ void Rasterizer::PrepareRenderState(const GraphicsPipeline* pipeline) {
             continue;
         }
         const auto& hint = liverpool->last_cb_extent[cb];
-        std::construct_at(&desc, col_buf, hint);
-        image_id = bound_images.emplace_back(texture_cache.FindImage(desc));
+        auto& cached = color_keys[cb];
+        const auto generation = texture_cache.MappingGeneration();
+        if (!image_id || cached.generation != generation || cached.hint.raw != hint.raw ||
+            std::memcmp(&cached.buffer, &col_buf, sizeof(col_buf)) != 0) {
+            std::construct_at(&desc, col_buf, hint);
+            image_id = texture_cache.FindImage(desc);
+            cached = {col_buf, hint, exact_target(cb_descs[cb]) ? generation : 0};
+        } else {
+            auto& target = texture_cache.GetImage(image_id);
+            target.tick_accessed_last = scheduler.CurrentTick();
+            texture_cache.TouchImage(target);
+        }
+        bound_images.emplace_back(image_id);
         auto& image = texture_cache.GetImage(image_id);
         image.binding.is_target = 1u;
     }
@@ -136,9 +156,24 @@ void Rasterizer::PrepareRenderState(const GraphicsPipeline* pipeline) {
         const auto htile_address = regs.depth_htile_data_base.GetAddress();
         const auto& hint = liverpool->last_db_extent;
         auto& [image_id, desc] = db_desc;
-        std::construct_at(&desc, regs.depth_buffer, regs.depth_view, regs.depth_control,
-                          htile_address, hint);
-        image_id = bound_images.emplace_back(texture_cache.FindImage(desc));
+        const auto generation = texture_cache.MappingGeneration();
+        if (!image_id || depth_key.generation != generation || depth_key.hint.raw != hint.raw ||
+            depth_key.htile != htile_address ||
+            std::memcmp(&depth_key.buffer, &regs.depth_buffer, sizeof(regs.depth_buffer)) != 0 ||
+            std::memcmp(&depth_key.view, &regs.depth_view, sizeof(regs.depth_view)) != 0 ||
+            std::memcmp(&depth_key.control, &regs.depth_control, sizeof(regs.depth_control)) != 0) {
+            std::construct_at(&desc, regs.depth_buffer, regs.depth_view, regs.depth_control,
+                              htile_address, hint);
+            image_id = texture_cache.FindImage(desc);
+            depth_key = {regs.depth_buffer,  regs.depth_view,
+                         regs.depth_control, hint,
+                         htile_address,      exact_target(db_desc) ? generation : 0};
+        } else {
+            auto& target = texture_cache.GetImage(image_id);
+            target.tick_accessed_last = scheduler.CurrentTick();
+            texture_cache.TouchImage(target);
+        }
+        bound_images.emplace_back(image_id);
         auto& image = texture_cache.GetImage(image_id);
         image.binding.is_target = 1u;
     } else {
@@ -189,7 +224,7 @@ void Rasterizer::Draw(bool is_indexed, u32 index_offset) {
     RENDERER_TRACE;
 
     scheduler.ResumeThreadedRecording();
-    scheduler.PopPendingOperations();
+    scheduler.PopPendingOperations(true);
 
     if (!FilterDraw()) {
         return;
@@ -216,7 +251,7 @@ void Rasterizer::Draw(bool is_indexed, u32 index_offset) {
         runtime.FlushBarriers();
     }
 
-    pipeline->BindResources(set_writes, push_data);
+    pipeline->BindResources(set_writes, push_data, buffer_infos, image_infos);
     UpdateDynamicState(pipeline, is_indexed);
     scheduler.BeginRendering(state);
 
@@ -249,7 +284,7 @@ void Rasterizer::DrawIndirect(bool is_indexed, VAddr arg_address, u32 offset, u3
     RENDERER_TRACE;
 
     scheduler.ResumeThreadedRecording();
-    scheduler.PopPendingOperations();
+    scheduler.PopPendingOperations(true);
 
     if (!FilterDraw()) {
         return;
@@ -294,7 +329,7 @@ void Rasterizer::DrawIndirect(bool is_indexed, VAddr arg_address, u32 offset, u3
         runtime.FlushBarriers();
     }
 
-    pipeline->BindResources(set_writes, push_data);
+    pipeline->BindResources(set_writes, push_data, buffer_infos, image_infos);
     UpdateDynamicState(pipeline, is_indexed);
     scheduler.BeginRendering(state);
 
@@ -375,7 +410,7 @@ void Rasterizer::DispatchDirect() {
                                                  ++load_value);
         }
     }
-    pipeline->BindResources(set_writes, push_data);
+    pipeline->BindResources(set_writes, push_data, buffer_infos, image_infos);
 
     const vk::Pipeline handle = pipeline->Handle();
     const u32 dim_x = cs_program.dim_x;
@@ -415,7 +450,7 @@ void Rasterizer::DispatchIndirect(VAddr address, u32 offset, u32 size) {
     }
 
     scheduler.EndRendering();
-    pipeline->BindResources(set_writes, push_data);
+    pipeline->BindResources(set_writes, push_data, buffer_infos, image_infos);
 
     const vk::Pipeline handle = pipeline->Handle();
     const vk::Buffer arg_buffer = buffer->Handle();
@@ -440,14 +475,22 @@ void Rasterizer::Finish() {
 }
 
 void Rasterizer::OnSubmit() {
+    buffer_cache.CompleteLatePages();
+    buffer_cache.InvalidateStreamCopies();
     buffer_cache.TickFrame();
     texture_cache.ProcessDownloadImages();
     texture_cache.RunGarbageCollector();
     runtime.TickFrame();
 }
 
+void Rasterizer::OnGuestMemoryWrite() {
+    buffer_cache.InvalidateStreamCopies();
+}
+
 void Rasterizer::OnFence() {
     texture_cache.ProcessDownloadImages();
+    buffer_cache.CompleteLatePages();
+    buffer_cache.InvalidateStreamCopies();
     // The guest sees the fence as soon as it is processed and may then write memory the GPU
     // just wrote. Submitting now copies those pages at this point, so such a write waits only
     // for the work before the fence instead of draining everything recorded after it.
@@ -479,6 +522,7 @@ bool Rasterizer::BindResources(const Pipeline* pipeline) {
         buffer_infos.reserve(capacity);
     }
 
+    const bool use_template = pipeline->UsesPushTemplate();
     bool uses_dma = false;
 
     // Bind resource buffers and textures.
@@ -488,8 +532,10 @@ bool Rasterizer::BindResources(const Pipeline* pipeline) {
         if (!stage) {
             continue;
         }
-        set_writes.resize(set_writes.size() + stage->buffers.size() + stage->images.size() +
-                          stage->samplers.size());
+        if (!use_template) {
+            set_writes.resize(set_writes.size() + stage->buffers.size() + stage->images.size() +
+                              stage->samplers.size());
+        }
         BindBuffers(*stage, binding, push_data);
         BindTextures(*stage, binding);
         uses_dma |= stage->uses_dma;
@@ -518,65 +564,82 @@ void Rasterizer::BindGraphicsPipeline(const GraphicsPipeline* pipeline) {
 
 void Rasterizer::BindVertexBuffers(const GraphicsPipeline* pipeline) {
     const auto& regs = liverpool->regs;
-    VertexInputs<vk::VertexInputAttributeDescription2EXT> attributes;
-    VertexInputs<vk::VertexInputBindingDescription2EXT> bindings;
-    VertexInputs<vk::VertexInputBindingDivisorDescriptionEXT> divisors;
+    const auto& fetch = pipeline->GetFetchShader();
+    const u32 generation = scheduler.GetDynamicState().Generation();
+    const bool dynamic = instance.IsVertexInputDynamicState();
     VertexInputs<AmdGpu::Buffer> guest_buffers;
-    pipeline->GetVertexInputs(attributes, bindings, divisors, guest_buffers,
-                              regs.vgt_instance_step_rate_0, regs.vgt_instance_step_rate_1);
-
-    if (instance.IsVertexInputDynamicState()) {
-        // Update current vertex inputs, unless the previous draw already set the same ones.
-        const u32 generation = scheduler.GetDynamicState().Generation();
-        if (bound_vertex_input_generation != generation ||
-            !std::ranges::equal(bound_vertex_bindings, bindings) ||
-            !std::ranges::equal(bound_vertex_attributes, attributes)) {
-            scheduler.Record([bindings, attributes](vk::CommandBuffer cmdbuf) {
-                cmdbuf.setVertexInputEXT(bindings, attributes);
-            });
-            bound_vertex_bindings = bindings;
-            bound_vertex_attributes = attributes;
-            bound_vertex_input_generation = generation;
+    VertexInputs<VertexLayout> layout;
+    if (!fetch.Empty() && !fetch.attributes.empty()) {
+        const auto& vs = pipeline->GetStage(Shader::SwStage::Vertex);
+        for (const auto& attr : fetch.attributes) {
+            const auto buffer = attr.GetSharp(vs);
+            guest_buffers.emplace_back(buffer);
+            if (dynamic) {
+                layout.push_back({buffer.GetStride(), buffer.data_format, buffer.num_format,
+                                  static_cast<u32>(attr.GetStepRate())});
+            }
         }
     }
 
-    if (bindings.empty()) {
-        // If there are no bindings, there is nothing further to do.
+    if (dynamic &&
+        (bound_vertex_input_generation != generation ||
+         bound_step_rate_0 != regs.vgt_instance_step_rate_0 ||
+         bound_step_rate_1 != regs.vgt_instance_step_rate_1 || bound_vertex_layout != layout)) {
+        VertexInputs<vk::VertexInputAttributeDescription2EXT> attributes;
+        VertexInputs<vk::VertexInputBindingDescription2EXT> bindings;
+        VertexInputs<vk::VertexInputBindingDivisorDescriptionEXT> divisors;
+        guest_buffers.clear();
+        pipeline->GetVertexInputs(attributes, bindings, divisors, guest_buffers,
+                                  regs.vgt_instance_step_rate_0, regs.vgt_instance_step_rate_1);
+        scheduler.Record([bindings, attributes](vk::CommandBuffer cmdbuf) {
+            cmdbuf.setVertexInputEXT(bindings, attributes);
+        });
+        bound_vertex_layout = layout;
+        bound_step_rate_0 = regs.vgt_instance_step_rate_0;
+        bound_step_rate_1 = regs.vgt_instance_step_rate_1;
+        bound_vertex_input_generation = generation;
+    }
+
+    if (guest_buffers.empty()) {
         return;
     }
 
     struct BufferRange {
         VAddr base_address;
         VAddr end_address;
-        const VideoCore::Buffer* buffer;
-        u64 offset;
+        const VideoCore::Buffer* buffer{};
+        u64 offset{};
 
         [[nodiscard]] size_t GetSize() const {
             return end_address - base_address;
         }
     };
 
-    // Build list of ranges covering the requested buffers
-    VertexInputs<BufferRange> ranges{};
+    VertexInputs<BufferRange> ranges_merged;
     for (const auto& buffer : guest_buffers) {
-        if (buffer.base_address != 0 && buffer.GetSize() > 0) {
-            ranges.emplace_back(buffer.base_address, buffer.base_address + buffer.GetSize());
+        const u64 start = buffer.base_address;
+        const u64 end = start + buffer.GetSize();
+        if (start == 0 || start == end) {
+            continue;
         }
-    }
-
-    // Merge connecting ranges together
-    VertexInputs<BufferRange> ranges_merged{};
-    if (!ranges.empty()) {
-        std::ranges::sort(ranges, [](const BufferRange& lhv, const BufferRange& rhv) {
-            return lhv.base_address < rhv.base_address;
-        });
-        ranges_merged.emplace_back(ranges[0]);
-        for (auto range : ranges) {
-            auto& prev_range = ranges_merged.back();
-            if (prev_range.end_address < range.base_address) {
-                ranges_merged.emplace_back(range);
-            } else {
-                prev_range.end_address = std::max(prev_range.end_address, range.end_address);
+        auto first = ranges_merged.begin();
+        while (first != ranges_merged.end() && first->end_address < start) {
+            ++first;
+        }
+        if (first == ranges_merged.end()) {
+            ranges_merged.emplace_back(start, end);
+        } else if (first->base_address > end) {
+            ranges_merged.emplace(first, start, end);
+        } else {
+            first->base_address = std::min(first->base_address, start);
+            first->end_address = std::max(first->end_address, end);
+            auto next = first + 1;
+            while (next != ranges_merged.end() && next->base_address <= first->end_address) {
+                first->end_address = std::max(first->end_address, next->end_address);
+                ++next;
+            }
+            if (next != first + 1) {
+                ranges_merged.erase(first + 1, next);
             }
         }
     }
@@ -585,9 +648,12 @@ void Rasterizer::BindVertexBuffers(const GraphicsPipeline* pipeline) {
     for (auto& range : ranges_merged) {
         const u64 size = memory->ClampRangeSize(range.base_address, range.GetSize());
         std::tie(range.buffer, range.offset) = buffer_cache.ObtainBuffer(range.base_address, size);
-        needs_barrier |= runtime.IsBufferAccessed(range.buffer, range.offset, size);
-        bound_buffers.emplace_back(range.buffer, range.offset, size,
-                                   vk::AccessFlagBits2::eVertexAttributeRead);
+        // ObtainBuffer's stream slices are host-written, read-only and retired by the ring.
+        if (range.buffer->mem_type != VideoCore::MemoryType::Stream) {
+            needs_barrier |= runtime.IsBufferAccessed(range.buffer, range.offset, size);
+            bound_buffers.emplace_back(range.buffer, range.offset, size,
+                                       vk::AccessFlagBits2::eVertexAttributeRead);
+        }
     }
 
     // Bind vertex buffers
@@ -610,14 +676,19 @@ void Rasterizer::BindVertexBuffers(const GraphicsPipeline* pipeline) {
             host_buffers.emplace_back(VK_NULL_HANDLE);
             host_offsets.push_back(0);
         }
-        host_sizes.push_back(buffer.GetSize());
-        host_strides.push_back(buffer.GetStride());
+        if (!instance.IsVertexInputDynamicState()) {
+            host_sizes.push_back(buffer.GetSize());
+            host_strides.push_back(buffer.GetStride());
+        }
     }
 
     const u32 num_buffers = static_cast<u32>(guest_buffers.size());
     if (instance.IsVertexInputDynamicState()) {
-        scheduler.Record([num_buffers, host_buffers, host_offsets](vk::CommandBuffer cmdbuf) {
-            cmdbuf.bindVertexBuffers(0, num_buffers, host_buffers.data(), host_offsets.data());
+        scheduler.Reserve(num_buffers * (sizeof(vk::Buffer) + sizeof(vk::DeviceSize)));
+        const auto* handles = scheduler.StreamCopy(host_buffers.data(), num_buffers);
+        const auto* offsets = scheduler.StreamCopy(host_offsets.data(), num_buffers);
+        scheduler.Record([num_buffers, handles, offsets](vk::CommandBuffer cmdbuf) {
+            cmdbuf.bindVertexBuffers(0, num_buffers, handles, offsets);
         });
     } else {
         scheduler.Record([num_buffers, host_buffers, host_offsets, host_sizes,
@@ -649,9 +720,11 @@ void Rasterizer::BindIndexBuffer(u32 index_offset, bool is_indirect) {
     u64 buffer_offset{};
     if (index_buffer_size != 0) {
         const auto [buffer, offset] = buffer_cache.ObtainBuffer(index_address, index_buffer_size);
-        needs_barrier |= runtime.IsBufferAccessed(buffer, offset, index_buffer_size);
-        bound_buffers.emplace_back(buffer, offset, index_buffer_size,
-                                   vk::AccessFlagBits2::eIndexRead);
+        if (buffer->mem_type != VideoCore::MemoryType::Stream) {
+            needs_barrier |= runtime.IsBufferAccessed(buffer, offset, index_buffer_size);
+            bound_buffers.emplace_back(buffer, offset, index_buffer_size,
+                                       vk::AccessFlagBits2::eIndexRead);
+        }
         index_buffer = buffer->Handle();
         buffer_offset = offset;
     } else if (!instance.IsMaintenance6Supported()) {
@@ -861,18 +934,15 @@ void Rasterizer::BindBuffers(const Shader::Info& stage, Shader::Backend::Binding
                     runtime.IsBufferAccessed(gds_buf, 0, gds_buf->SizeBytes(), desc.is_written);
                 bound_buffers.emplace_back(gds_buf, 0, gds_buf->SizeBytes(), src_access);
             } else if (desc.buffer_type == Shader::BufferType::Flatbuf) {
-                auto& vk_buffer = buffer_cache.GetStreamBuffer();
-                const u32 ubo_size = stage.flattened_ud_buf.size() * sizeof(u32);
-                const u64 offset =
-                    vk_buffer.Copy(stage.flattened_ud_buf.data(), ubo_size, alignment);
-                buffer_infos.emplace_back(vk_buffer.Handle(), offset, ubo_size);
+                buffer_infos.push_back(runtime.GetStagingPool().StreamDescriptor(
+                    stage.flattened_ud_buf.data(), stage.flattened_ud_buf.size() * sizeof(u32),
+                    alignment));
             } else if (desc.buffer_type == Shader::BufferType::ClipPlanes) {
                 // Permutations compiled without enabled planes never read the buffer, so the
                 // declared binding is satisfied with a null descriptor instead of a copy.
                 if (liverpool->regs.clipper_control.user_clip_plane_enable == 0) {
                     buffer_infos.emplace_back(VK_NULL_HANDLE, 0, VK_WHOLE_SIZE);
                 } else {
-                    auto& vk_buffer = buffer_cache.GetStreamBuffer();
                     std::array<float, AmdGpu::NUM_CLIP_PLANES * 4> planes{};
                     for (u32 i = 0; i < AmdGpu::NUM_CLIP_PLANES; ++i) {
                         const auto& plane = liverpool->regs.clip_user_data[i];
@@ -881,9 +951,8 @@ void Rasterizer::BindBuffers(const Shader::Info& stage, Shader::Backend::Binding
                         planes[i * 4 + 2] = std::bit_cast<float>(plane.data_z);
                         planes[i * 4 + 3] = std::bit_cast<float>(plane.data_w);
                     }
-                    const u32 ubo_size = static_cast<u32>(sizeof(planes));
-                    const u64 offset = vk_buffer.Copy(planes.data(), ubo_size, alignment);
-                    buffer_infos.emplace_back(vk_buffer.Handle(), offset, ubo_size);
+                    buffer_infos.push_back(runtime.GetStagingPool().StreamDescriptor(
+                        planes.data(), sizeof(planes), alignment));
                 }
             } else if (desc.buffer_type == Shader::BufferType::BdaPagetable) {
                 const auto* bda_buffer = buffer_cache.GetBdaPageTableBuffer();
@@ -892,13 +961,10 @@ void Rasterizer::BindBuffers(const Shader::Info& stage, Shader::Backend::Binding
                 const auto* fault_buffer = buffer_cache.GetFaultBuffer();
                 buffer_infos.emplace_back(fault_buffer->Handle(), 0, fault_buffer->SizeBytes());
             } else if (desc.buffer_type == Shader::BufferType::SharedMemory) {
-                auto& lds_buffer = buffer_cache.GetStreamBuffer();
                 const auto& cs_program = liverpool->GetCsRegs();
                 const auto lds_size = cs_program.SharedMemSize() * cs_program.NumWorkgroups();
-                const auto [data, offset] = lds_buffer.Map(lds_size, alignment);
-                std::memset(data, 0, lds_size);
-                lds_buffer.Commit();
-                buffer_infos.emplace_back(lds_buffer.Handle(), offset, lds_size);
+                buffer_infos.push_back(
+                    runtime.GetStagingPool().StreamDescriptor(nullptr, lds_size, alignment));
             } else {
                 UNREACHABLE_MSG("Unexpected buffer type {}", u32(desc.buffer_type));
             }
@@ -921,7 +987,7 @@ void Rasterizer::BindBuffers(const Shader::Info& stage, Shader::Backend::Binding
                 }
                 const auto [buffer, offset] =
                     buffer_cache.ObtainBuffer(vsharp.base_address, size, flags);
-                const u64 offset_aligned = Common::AlignDown(offset, alignment);
+                const u64 offset_aligned = Common::AlignDownPow2(offset, alignment);
                 const u64 adjust = offset - offset_aligned;
                 if (adjust % 4 != 0) {
                     LOG_WARNING(Render_Vulkan, "Buffer binding in shader {:#x} isn't dword aligned",
@@ -929,22 +995,27 @@ void Rasterizer::BindBuffers(const Shader::Info& stage, Shader::Backend::Binding
                 }
                 push_data.AddOffset(binding.buffer, adjust);
                 buffer_infos.emplace_back(buffer->Handle(), offset_aligned, size + adjust);
-                bound_buffers.emplace_back(buffer, offset, size, src_access);
+                if (buffer->mem_type != VideoCore::MemoryType::Stream || desc.is_written) {
+                    bound_buffers.emplace_back(buffer, offset, size, src_access);
+                    needs_barrier |=
+                        runtime.IsBufferAccessed(buffer, offset, size, desc.is_written);
+                }
                 if (desc.is_written) {
                     // Raw storage-buffer writes can also make an aliased cached image stale.
                     texture_cache.InvalidateMemoryFromGPU(vsharp.base_address, size);
                 }
-                needs_barrier |= runtime.IsBufferAccessed(buffer, offset, size, desc.is_written);
             }
         }
 
-        auto& set_write = set_writes[set_write_index++];
-        set_write.dstSet = VK_NULL_HANDLE;
-        set_write.dstBinding = binding.unified++;
-        set_write.dstArrayElement = 0;
-        set_write.descriptorCount = 1;
-        set_write.descriptorType = vk::DescriptorType::eStorageBuffer;
-        set_write.pBufferInfo = &buffer_infos.back();
+        if (!set_writes.empty()) {
+            auto& set_write = set_writes[set_write_index++];
+            set_write.dstSet = VK_NULL_HANDLE;
+            set_write.dstBinding = binding.unified++;
+            set_write.dstArrayElement = 0;
+            set_write.descriptorCount = 1;
+            set_write.descriptorType = vk::DescriptorType::eStorageBuffer;
+            set_write.pBufferInfo = &buffer_infos.back();
+        }
         ++binding.buffer;
     }
 }
@@ -957,10 +1028,29 @@ void Rasterizer::BindTextures(const Shader::Info& stage, Shader::Backend::Bindin
     u32 num_images{};
     for (const auto& image_desc : stage.images) {
         const auto tsharp = image_desc.GetSharp(stage);
+        const u32 num_bindings = image_desc.NumBindings(stage);
+        if (!set_writes.empty()) {
+            image_descriptor_array_sizes.push_back(num_bindings);
+        }
+        const auto& cached = texture_keys[num_images];
+        if (!image_desc.is_written &&
+            image_desc.mip_fallback_mode == Shader::MipStorageFallbackMode::None &&
+            cached.mapping_generation == texture_cache.MappingGeneration() &&
+            cached.depth == image_desc.is_depth && cached.array == image_desc.is_array &&
+            std::memcmp(&cached.sharp, &tsharp, sizeof(tsharp)) == 0) {
+            auto& image = texture_cache.GetImage(cached.sampled_image);
+            if (!image.depth_id) {
+                auto& slot = image_bindings[num_images++];
+                slot.image_id = cached.sampled_image;
+                slot.desc.view_info = cached.view;
+                image.tick_accessed_last = scheduler.CurrentTick();
+                image.binding.is_bound = 1u;
+                continue;
+            }
+        }
+
         const auto data_fmt = tsharp.GetDataFmt();
         const auto num_fmt = tsharp.GetNumberFmt();
-        const u32 num_bindings = image_desc.NumBindings(stage);
-        image_descriptor_array_sizes.push_back(num_bindings);
         const auto bind_null = [&] {
             for (u32 i = 0; i < num_bindings; ++i) {
                 image_bindings[num_images++].image_id = {};
@@ -1006,8 +1096,25 @@ void Rasterizer::BindTextures(const Shader::Info& stage, Shader::Backend::Bindin
                 desc.view_info.range.extent.levels = 1;
             }
 
-            image_id = texture_cache.FindImage(desc);
+            const bool sampled = !image_desc.is_written &&
+                                 mip_fallback_mode == Shader::MipStorageFallbackMode::None;
+            const auto generation = texture_cache.MappingGeneration();
+            const bool reuse = sampled && key.mapping_generation == generation;
+            image_id = reuse ? key.sampled_image : texture_cache.FindImage(desc);
             auto* image = &texture_cache.GetImage(image_id);
+            if (reuse) {
+                image->tick_accessed_last = scheduler.CurrentTick();
+            } else if (sampled && generation == texture_cache.MappingGeneration() &&
+                       image->info.guest_address == desc.info.guest_address &&
+                       image->info.guest_size == desc.info.guest_size &&
+                       image->info.size == desc.info.size && image->info.type == desc.info.type &&
+                       image->info.pixel_format == desc.info.pixel_format &&
+                       image->info.resources.Contains(desc.info.resources) &&
+                       desc.view_info == key.view) {
+                key.sampled_image = image_id;
+                key.sampled_view = nullptr;
+                key.mapping_generation = generation;
+            }
             if (auto depth_image_id = texture_cache.GetAssociatedDepth(*image)) {
                 // If this image has an associated depth image, it's a stencil attachment.
                 // Redirect the access to the actual depth-stencil buffer.
@@ -1030,6 +1137,7 @@ void Rasterizer::BindTextures(const Shader::Info& stage, Shader::Backend::Bindin
             image_infos.emplace_back(VK_NULL_HANDLE, VK_NULL_HANDLE, vk::ImageLayout::eGeneral);
         } else {
             const bool is_storage = desc.type == VideoCore::TextureCache::BindingType::Storage;
+            auto& key = texture_keys[i];
             if (auto& old_image = texture_cache.GetImage(image_id);
                 old_image.binding.needs_rebind) {
                 old_image.binding = {};
@@ -1039,8 +1147,30 @@ void Rasterizer::BindTextures(const Shader::Info& stage, Shader::Backend::Bindin
             bound_images.emplace_back(image_id);
 
             auto& image = texture_cache.GetImage(image_id);
-            auto& image_view = texture_cache.FindTexture(image_id, desc);
             const auto binding = image.binding;
+            const bool sampled = !is_storage && key.sampled_image == image_id &&
+                                 key.mapping_generation == texture_cache.MappingGeneration() &&
+                                 !binding.is_target && !binding.force_general &&
+                                 !image.info.props.is_depth && image.info.num_samples == 1 &&
+                                 image.backing_images.size() == 1 &&
+                                 image.backing->num_samples == 1 && desc.view_info == key.view;
+            if (sampled && key.sampled_view &&
+                image.backing->state.layout == vk::ImageLayout::eShaderReadOnlyOptimal &&
+                image.backing->state.access_mask == vk::AccessFlagBits2::eShaderRead &&
+                image.backing->subresource_states.empty() &&
+                False(image.flags & VideoCore::ImageFlagBits::Dirty) &&
+                image.track_addr == image.info.guest_address &&
+                image.track_addr_end == image.info.guest_address + image.info.guest_size) {
+                texture_cache.TouchImage(image);
+                image_infos.emplace_back(VK_NULL_HANDLE, key.sampled_view,
+                                         vk::ImageLayout::eShaderReadOnlyOptimal);
+                continue;
+            }
+
+            auto& image_view = texture_cache.FindTexture(image_id, desc);
+            if (sampled) {
+                key.sampled_view = *image_view.image_view;
+            }
 
             // The image is either bound as storage in a separate descriptor or bound as render
             // target in feedback loop. Depth images are excluded because they can't be bound as
@@ -1085,25 +1215,26 @@ void Rasterizer::BindTextures(const Shader::Info& stage, Shader::Backend::Bindin
         }
     }
 
-    u32 image_info_idx = first_image_idx;
-    for (u32 i = 0; i < stage.images.size(); ++i) {
-        const u32 array_size = image_descriptor_array_sizes[i];
-        // A null slot has no current ImageDesc. Match the layout even if the previous draw
-        // used the same slot for the opposite kind of image.
-        const bool is_storage = stage.images[i].is_written;
-        auto& set_write = set_writes[set_write_index++];
-        set_write.dstSet = VK_NULL_HANDLE;
-        set_write.dstBinding = binding.unified;
-        set_write.dstArrayElement = 0;
-        set_write.descriptorCount = array_size;
-        set_write.descriptorType =
-            is_storage ? vk::DescriptorType::eStorageImage : vk::DescriptorType::eSampledImage;
-        set_write.pImageInfo = &image_infos[image_info_idx];
+    if (!set_writes.empty()) {
+        u32 image_info_idx = first_image_idx;
+        for (u32 i = 0; i < stage.images.size(); ++i) {
+            const u32 array_size = image_descriptor_array_sizes[i];
+            // A null slot has no current ImageDesc. Match the layout even if the previous draw
+            // used the same slot for the opposite kind of image.
+            const bool is_storage = stage.images[i].is_written;
+            auto& set_write = set_writes[set_write_index++];
+            set_write.dstSet = VK_NULL_HANDLE;
+            set_write.dstBinding = binding.unified;
+            set_write.dstArrayElement = 0;
+            set_write.descriptorCount = array_size;
+            set_write.descriptorType =
+                is_storage ? vk::DescriptorType::eStorageImage : vk::DescriptorType::eSampledImage;
+            set_write.pImageInfo = &image_infos[image_info_idx];
 
-        image_info_idx += array_size;
-        binding.unified += array_size;
+            image_info_idx += array_size;
+            binding.unified += array_size;
+        }
     }
-
     for (const auto& sampler : stage.samplers) {
         auto ssharp = sampler.GetSharp(stage);
         if (!ssharp.Valid() || (ssharp.border_color_type.Value() == AmdGpu::BorderColor::Custom &&
@@ -1121,6 +1252,9 @@ void Rasterizer::BindTextures(const Shader::Info& stage, Shader::Backend::Bindin
         const auto vk_sampler =
             texture_cache.GetSampler(ssharp, liverpool->regs.ta_bc_base, sampler.is_depth);
         image_infos.emplace_back(vk_sampler, VK_NULL_HANDLE, vk::ImageLayout::eGeneral);
+        if (set_writes.empty()) {
+            continue;
+        }
         auto& set_write = set_writes[set_write_index++];
         set_write.dstSet = VK_NULL_HANDLE;
         set_write.dstBinding = binding.unified++;
@@ -1334,6 +1468,7 @@ void Rasterizer::FillBuffer(VAddr address, u32 num_bytes, u32 value, bool is_gds
         if (!buffer_cache.IsRegionGpuModified(address, num_bytes)) {
             u32* buffer = std::bit_cast<u32*>(address);
             std::fill(buffer, buffer + (num_bytes / sizeof(u32)), value);
+            buffer_cache.InvalidateStreamCopies();
             return;
         }
     }
@@ -1349,13 +1484,22 @@ void Rasterizer::FillBuffer(VAddr address, u32 num_bytes, u32 value, bool is_gds
 }
 
 void Rasterizer::CopyBuffer(VAddr dst, VAddr src, u32 num_bytes, bool dst_gds, bool src_gds) {
-    if (!dst_gds && !buffer_cache.IsRegionGpuModified(dst, num_bytes)) {
-        if (!src_gds && !buffer_cache.IsRegionGpuModified(src, num_bytes) &&
-            !texture_cache.FindImageFromRange(src, num_bytes)) {
-            // Both buffers were not transferred to GPU yet. Can safely copy in host memory.
-            std::memcpy(std::bit_cast<void*>(dst), std::bit_cast<void*>(src), num_bytes);
-            return;
-        }
+    const bool cpu_source = !dst_gds && !src_gds &&
+                            !buffer_cache.IsRegionGpuModified(src, num_bytes) &&
+                            !texture_cache.FindImageFromRange(src, num_bytes);
+    if (cpu_source && !buffer_cache.IsRegionGpuModified(dst, num_bytes)) {
+        // Both buffers were not transferred to GPU yet. Can safely copy in host memory.
+        std::memcpy(std::bit_cast<void*>(dst), std::bit_cast<void*>(src), num_bytes);
+        buffer_cache.InvalidateStreamCopies();
+        return;
+    }
+    // The destination only shares its pages with GPU data. The guest gets the bytes at once and
+    // the copy below brings the GPU's side of the pages up to date.
+    const bool mirrored =
+        cpu_source && !buffer_cache.HasGpuData(dst, num_bytes) &&
+        memory->TryWriteBacking(std::bit_cast<void*>(dst), std::bit_cast<void*>(src), num_bytes);
+    if (mirrored) {
+        buffer_cache.InvalidateStreamCopies();
     }
     texture_cache.InvalidateMemoryFromGPU(dst, num_bytes);
     const auto* gds_buffer = buffer_cache.GetGdsBuffer();
@@ -1370,9 +1514,11 @@ void Rasterizer::CopyBuffer(VAddr dst, VAddr src, u32 num_bytes, bool dst_gds, b
         if (dst_gds) {
             return {gds_buffer, dst};
         }
-        return buffer_cache.ObtainBuffer(dst, num_bytes,
-                                         VideoCore::ObtainBufferFlags::IsWritten |
-                                             VideoCore::ObtainBufferFlags::IsTexelBuffer);
+        auto flags = VideoCore::ObtainBufferFlags::IsTexelBuffer;
+        if (!mirrored) {
+            flags |= VideoCore::ObtainBufferFlags::IsWritten;
+        }
+        return buffer_cache.ObtainBuffer(dst, num_bytes, flags);
     }();
     const vk::BufferCopy copy = {
         .srcOffset = src_offset,
