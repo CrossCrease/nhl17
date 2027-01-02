@@ -12,6 +12,16 @@ Changes to CrossCrease NHL 17 releases. Versions follow [semantic versioning](ht
 
 - Apply server settings only for online matches on NHL 17 01.08 for Windows. Confirm the same values before setup, keep them through arena loading and restore the preset on exit. New matches pick up updates without restarting.
 
+## 0.4.29 — Website codes in the F3 friends panel
+
+- Press **F3**, select the person icon and choose **Make website code**. Use the code once within five minutes to sign in on crosscrease.com and comment on NHL 27 rosters.
+- The friends list and the Join CrossCreaseNet card now show **NHL 24 (ICEHOUSE)**. Both changes use the shared CrossCreaseNet panel at 30c4e98.
+
+## 0.4.28 — Do not disturb, and times in the friends chat
+
+- **F3 panel: times in the chats.** Every message shows when it was sent: the time today, "Yesterday" and the time, and the date for older messages.
+- **F3 panel: Do not disturb.** Your ID has the new switch "Do not disturb": nobody can invite you to play, friends included, and players who try are told why. A player in Do not disturb has a red status dot and "Do not disturb" in front of their status, and no VS or Invite button. Your own panel says "Do not disturb" in red next to the online count. The CrossCreaseNet friends panel is updated to 5bbf1c0.
+
 ## 0.4.27 — Smoother goal celebrations and replays, lower GPU memory use
 
 - Removed most of the remaining stutter at camera cuts. The first time a game thread touches memory next to data the GPU produced, the runtime no longer stops its GPU command thread to download that data.
